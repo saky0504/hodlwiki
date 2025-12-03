@@ -122,6 +122,10 @@ export default defineConfig({
   resolve: {
     alias: {
       '/imports': resolve(process.cwd(), 'imports'),
+      '@': resolve(process.cwd(), 'src'),
+      '@/lib': resolve(process.cwd(), 'lib'),
+      '@/app': resolve(process.cwd(), 'app'),
+      '@/components': resolve(process.cwd(), 'src/components'),
     },
   },
   build: {

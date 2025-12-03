@@ -1,9 +1,10 @@
 import { Wallet, TrendingUp, Star, Clock, Grid, List, Tag } from 'lucide-react';
 import { useState, useEffect } from 'react';
-import reaperDuckImage from '/imports/reaper-duck.png';
-import techDuckImage from '/imports/tech-duck.png';
-import golfDuck2Image from '/imports/golf-duck-2.png';
-import logoImage from '/imports/logo.png';
+import reaperDuckImage from '../../imports/reaper-duck.png';
+import techDuckImage from '../../imports/tech-duck.png';
+import golfDuck2Image from '../../imports/golf-duck-2.png';
+import logoImage from '../../imports/logo.png';
+import { DEFAULT_FALLBACK } from '../utils/imagePlaceholder';
 
 interface MyPageProps {
   onNavigateToNFT: (projectId: string, tokenId: string) => void;
@@ -162,11 +163,6 @@ export function MyPage({ onNavigateToNFT, onNavigateToProject }: MyPageProps) {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [watchlistSubTab, setWatchlistSubTab] = useState<'collections' | 'items'>('collections');
 
-  // Scroll to top on mount
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, []);
-
   const totalValue = mockOwnedNFTs.reduce((sum, nft) => sum + nft.floorPrice, 0);
   const totalItems = mockOwnedNFTs.length;
   const listedItems = mockOwnedNFTs.filter(nft => nft.listed).length;
@@ -317,6 +313,7 @@ export function MyPage({ onNavigateToNFT, onNavigateToProject }: MyPageProps) {
                         src={nft.image}
                         alt={nft.name}
                         className="w-full h-full object-cover"
+                        onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                       />
                       {nft.listed && (
                         <div className="absolute top-2 right-2 px-2 py-1 bg-[#00ff88] text-black text-[10px] md:text-xs rounded flex items-center gap-1">
@@ -366,6 +363,7 @@ export function MyPage({ onNavigateToNFT, onNavigateToProject }: MyPageProps) {
                           src={nft.image}
                           alt={nft.name}
                           className="w-full h-full object-cover rounded-lg"
+                          onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                         />
                         {nft.listed && (
                           <div className="absolute top-1 right-1 px-1.5 py-0.5 bg-[#00ff88] text-black text-[8px] md:text-[10px] rounded flex items-center gap-0.5">
@@ -453,6 +451,7 @@ export function MyPage({ onNavigateToNFT, onNavigateToProject }: MyPageProps) {
                         src={collection.image}
                         alt={collection.name}
                         className="w-12 h-12 md:w-16 md:h-16 rounded-lg border border-[#2a2a2a] flex-shrink-0"
+                        onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                       />
 
                       <div className="flex-1 min-w-0">
@@ -496,6 +495,7 @@ export function MyPage({ onNavigateToNFT, onNavigateToProject }: MyPageProps) {
                         src={nft.image}
                         alt={nft.name}
                         className="w-full h-full object-cover"
+                        onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                       />
                       <div className="absolute top-2 right-2">
                         <Star className="w-4 h-4 md:w-5 md:h-5 text-[#00ff88] fill-[#00ff88]" />

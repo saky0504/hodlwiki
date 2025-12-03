@@ -1,19 +1,18 @@
 import { TrendingUp, TrendingDown, Activity, Star, BadgeCheck } from 'lucide-react';
 import { useState, useEffect } from 'react';
+import { fetchContractData, fetchCollectionStats } from '../utils/contractUtils';
+import { BlockchainIcon } from './BlockchainIcon';
 // Main page cover images (cover1-cover5)
-import cover1 from '/imports/cover1.png';
-import cover2 from '/imports/cover2.png';
-import cover3 from '/imports/cover3.png';
-import cover4 from '/imports/cover4.png';
-import cover5 from '/imports/cover5.png';
+import cover1 from '../../imports/cover1.png';
+import cover2 from '../../imports/cover2.png';
+import cover3 from '../../imports/cover3.png';
+import cover4 from '../../imports/cover4.png';
+import cover5 from '../../imports/cover5.png';
 
 // Other collection images
-import reaperDuckImage from '/imports/reaper-duck.png';
-import techDuckImage from '/imports/tech-duck.png';
-import golfDuck2Image from '/imports/golf-duck-2.png';
-import bitcoinClownImage from '/imports/bitcoin-clown.png';
-import heartGnomeImage from '/imports/heart-gnome.png';
-import phantomBearImage from '/imports/phantom-bear.png';
+import logoImage from '../../imports/logo.png';
+import reaperDuckImage from '../../imports/reaper-duck.png';
+import { DEFAULT_FALLBACK } from '../utils/imagePlaceholder';
 
 interface Collection {
   id: string;
@@ -25,6 +24,7 @@ interface Collection {
   listedCount: number;
   totalSupply: number;
   dormantDays: number;
+  blockchain?: 'ethereum' | 'kaia' | 'terra' | 'zora';
 }
 
 interface MainPageProps {
@@ -38,76 +38,83 @@ interface MainPageProps {
 // Mock data for collections
 const mockCollections: Collection[] = [
   {
-    id: 'dead-apes',
-    name: 'Deceased Apes Yacht Club',
-    image: reaperDuckImage,
-    floorPrice: 15.4,
-    volume24h: 342.8,
-    change24h: -12.4,
-    listedCount: 234,
-    totalSupply: 10000,
-    dormantDays: 7,
-  },
-  {
-    id: 'ghost-punks',
-    name: 'Spectral Punks',
-    image: techDuckImage,
-    floorPrice: 8.2,
-    volume24h: 156.3,
-    change24h: 5.7,
-    listedCount: 567,
-    totalSupply: 10000,
-    dormantDays: 2,
-  },
-  {
-    id: 'zombie-kids',
-    name: 'Undead Doodles',
-    image: golfDuck2Image,
-    floorPrice: 3.1,
-    volume24h: 89.4,
-    change24h: -3.2,
-    listedCount: 892,
-    totalSupply: 8888,
-    dormantDays: 14,
-  },
-  {
-    id: 'tomb-dragons',
-    name: 'Crypt Dragons',
-    image: heartGnomeImage,
-    floorPrice: 22.7,
-    volume24h: 445.1,
-    change24h: 18.3,
-    listedCount: 112,
-    totalSupply: 5000,
+    id: '0xbcafe3dca875b3b67a722ab73e971e0c73d14c34',
+    name: 'Duckup',
+    image: logoImage,
+    // 온체인/마켓에서 불러오기 전까지는 의미 있는 숫자를 보여주지 않는다.
+    floorPrice: 0,
+    volume24h: 0,
+    change24h: 0,
+    listedCount: 0,
+    totalSupply: 0,
     dormantDays: 0,
+    blockchain: 'zora',
   },
   {
-    id: 'phantom-bears',
-    name: 'Phantom Bears',
-    image: phantomBearImage,
-    floorPrice: 1.8,
-    volume24h: 34.2,
-    change24h: -8.9,
-    listedCount: 1234,
-    totalSupply: 10000,
-    dormantDays: 30,
+    id: '0x8f5aa6b6dcd2d952a22920e8fe3f798471d05901',
+    name: '0x8f5a...5901',
+    image: logoImage,
+    floorPrice: 0,
+    volume24h: 0,
+    change24h: 0,
+    listedCount: 0,
+    totalSupply: 0,
+    dormantDays: 0,
+    blockchain: 'kaia',
   },
   {
-    id: 'skeletal-birds',
-    name: 'Bone Birds',
-    image: reaperDuckImage,
-    floorPrice: 0.4,
-    volume24h: 12.1,
-    change24h: 2.1,
-    listedCount: 3421,
-    totalSupply: 10000,
-    dormantDays: 45,
+    id: '0x46dbdc7965cf3cd2257c054feab941a05ff46488',
+    name: '0x46db...6488',
+    image: logoImage,
+    floorPrice: 0,
+    volume24h: 0,
+    change24h: 0,
+    listedCount: 0,
+    totalSupply: 0,
+    dormantDays: 0,
+    blockchain: 'kaia',
+  },
+  {
+    id: '0xd643bb39f81ff9079436f726d2ed27abc547cb38',
+    name: '0xd643...cb38',
+    image: logoImage,
+    floorPrice: 0,
+    volume24h: 0,
+    change24h: 0,
+    listedCount: 0,
+    totalSupply: 0,
+    dormantDays: 0,
+    blockchain: 'kaia',
+  },
+  {
+    id: '0xce70eef5adac126c37c8bc0c1228d48b70066d03',
+    name: '0xce70...6d03',
+    image: logoImage,
+    floorPrice: 0,
+    volume24h: 0,
+    change24h: 0,
+    listedCount: 0,
+    totalSupply: 0,
+    dormantDays: 0,
+    blockchain: 'kaia',
+  },
+  {
+    id: '0x46fdfcb3cd89a1c54d36ee83a4adc184747b40d9',
+    name: '0x46fd...40d9',
+    image: logoImage,
+    floorPrice: 0,
+    volume24h: 0,
+    change24h: 0,
+    listedCount: 0,
+    totalSupply: 0,
+    dormantDays: 0,
+    blockchain: 'ethereum',
   },
 ];
 
 // Mock recent sales
 const recentSales = [
-  { 
+  {
     id: 'dead-apes',
     collection: 'Deceased Apes Yacht Club',
     tokenId: '#4521',
@@ -118,55 +125,55 @@ const recentSales = [
     time: '2m ago',
     type: 'sale'
   },
-  { 
+  {
     id: 'ghost-punks',
     collection: 'Spectral Punks',
     tokenId: '#892',
-    image: techDuckImage,
+    image: reaperDuckImage,
     price: 8.5,
     from: '0x9i0j...1k2l',
     to: '0x3m4n...5o6p',
     time: '4m ago',
     type: 'sale'
   },
-  { 
+  {
     id: 'tomb-dragons',
     collection: 'Crypt Dragons',
     tokenId: '#231',
-    image: heartGnomeImage,
+    image: reaperDuckImage,
     price: 23.2,
     from: '0x7q8r...9s0t',
     to: '0x1u2v...3w4x',
     time: '7m ago',
     type: 'sale'
   },
-  { 
+  {
     id: 'zombie-kids',
     collection: 'Undead Doodles',
     tokenId: '#7821',
-    image: golfDuck2Image,
+    image: reaperDuckImage,
     price: 3.3,
     from: '0x5y6z...7a8b',
     to: '0x9c0d...1e2f',
     time: '11m ago',
     type: 'sale'
   },
-  { 
+  {
     id: 'phantom-bears',
     collection: 'Phantom Bears',
     tokenId: '#1523',
-    image: phantomBearImage,
+    image: reaperDuckImage,
     price: 1.9,
     from: '0x3g4h...5i6j',
     to: '0x7k8l...9m0n',
     time: '15m ago',
     type: 'sale'
   },
-  { 
+  {
     id: 'bitcoin-clowns',
     collection: 'Bitcoin Clowns',
     tokenId: '#456',
-    image: bitcoinClownImage,
+    image: reaperDuckImage,
     price: 5.7,
     from: '0x1o2p...3q4r',
     to: '0x5s6t...7u8v',
@@ -220,6 +227,57 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
   const [currentSlide, setCurrentSlide] = useState(0);
   const totalSlides = 5;
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
+
+  // Load contract data and basic stats for contract address collections
+  useEffect(() => {
+    const loadContractData = async () => {
+      const updatedCollections = await Promise.all(
+        mockCollections.map(async (collection) => {
+          // Check if collection ID is an Ethereum contract address
+          if (collection.id.startsWith('0x') && collection.id.length === 42) {
+            try {
+              const blockchain = collection.blockchain || 'ethereum';
+              const [contractData, collectionStats] = await Promise.all([
+                fetchContractData(collection.id, blockchain),
+                fetchCollectionStats(collection.id, blockchain),
+              ]);
+
+              // Update collection with contract data
+              const newName = contractData.name &&
+                contractData.name.trim() !== '' &&
+                !contractData.name.match(/^0x[a-fA-F0-9]{4}\.\.\.[a-fA-F0-9]{4}$/) &&
+                contractData.name !== collection.id
+                ? contractData.name
+                : collection.name;
+
+              return {
+                ...collection,
+                name: newName,
+                totalSupply: contractData.totalSupply > 0
+                  ? contractData.totalSupply
+                  : collection.totalSupply,
+                image: collection.image,
+                blockchain: collection.blockchain || 'ethereum',
+                // Update with real stats if available
+                floorPrice: collectionStats.floorPrice > 0 ? collectionStats.floorPrice : collection.floorPrice,
+                volume24h: collectionStats.volume24h > 0 ? collectionStats.volume24h : collection.volume24h,
+                change24h: collectionStats.change24h !== 0 ? collectionStats.change24h : collection.change24h,
+                listedCount: collectionStats.listedCount > 0 ? collectionStats.listedCount : collection.listedCount,
+                dormantDays: collectionStats.dormantDays !== undefined ? collectionStats.dormantDays : collection.dormantDays,
+              };
+            } catch (error) {
+              // Silently handle errors - use original collection data
+              return collection;
+            }
+          }
+          return collection;
+        })
+      );
+      setSortedCollections(updatedCollections);
+    };
+
+    loadContractData();
+  }, []);
 
   // Banner slides with project data
   const bannerSlides = [
@@ -296,7 +354,7 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
 
   const handleSort = (field: 'volume' | 'floor' | 'change') => {
     setSortBy(field);
-    const sorted = [...mockCollections].sort((a, b) => {
+    const sorted = [...sortedCollections].sort((a, b) => {
       if (field === 'volume') return b.volume24h - a.volume24h;
       if (field === 'floor') return b.floorPrice - a.floorPrice;
       return b.change24h - a.change24h;
@@ -325,23 +383,22 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
               key={index}
               src={slide.image}
               alt={slide.project.name}
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${
-                index === currentSlide ? 'opacity-100' : 'opacity-0'
-              }`}
+              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${index === currentSlide ? 'opacity-100' : 'opacity-0'
+                }`}
+              onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
             />
           ))}
         </div>
-        <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/20 to-transparent" />
-        
+
+
         {/* Project Info Overlay - Bottom Left */}
         <div className="absolute bottom-0 left-0 right-0 p-4 md:p-8">
           <div className="container mx-auto">
             {bannerSlides.map((slide, index) => (
               <div
                 key={index}
-                className={`transition-opacity duration-500 ${
-                  index === currentSlide ? 'opacity-100' : 'opacity-0 absolute'
-                }`}
+                className={`transition-opacity duration-500 ${index === currentSlide ? 'opacity-100' : 'opacity-0 absolute'
+                  }`}
               >
                 <div className="max-w-xl">
                   <h2 className="text-2xl md:text-4xl mb-2 flex items-center gap-2" style={{ fontFamily: 'serif' }}>
@@ -352,13 +409,13 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
                     By {slide.project.creator}
                     <BadgeCheck className="w-2 h-2 md:w-3 md:h-3 text-[#00ff88]" />
                   </p>
-                  
+
                   {/* Stats Grid */}
                   <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-6 bg-black/60 backdrop-blur-sm rounded-lg border border-[#1a1a1a] p-3 md:p-4">
                     <div>
                       <div className="text-gray-500 uppercase mb-1">Floor Price</div>
                       <div className="text-[#00ff88]">
-                        {slide.project.floorPrice < 0.01 
+                        {slide.project.floorPrice < 0.01
                           ? `< ${slide.project.floorPrice.toFixed(4)} POOP`
                           : `${slide.project.floorPrice.toFixed(2)} POOP`
                         }
@@ -393,7 +450,7 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
                 key={index}
                 onClick={() => setCurrentSlide(index)}
                 className="h-2 flex-1 rounded-full transition-all hover:opacity-80"
-                style={{ 
+                style={{
                   backgroundColor: index === currentSlide ? slide.color : '#2a2a2a'
                 }}
                 aria-label={`Go to slide ${index + 1}`}
@@ -406,7 +463,7 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
       <div className="container mx-auto px-3 md:px-4 py-4 md:py-6">
         {/* Wiki Section */}
         <div className="mb-6">
-          <div 
+          <div
             onClick={onNavigateToWikiMain}
             className="cursor-pointer hover:opacity-80 transition-opacity"
           >
@@ -432,6 +489,7 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
                   src={project.image}
                   alt={project.name}
                   className="w-16 h-16 rounded-lg object-cover border border-[#2a2a2a]"
+                  onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                 />
                 <div className="flex-1 text-left">
                   <div className="hover:text-[#00ff88] transition-colors mb-1">
@@ -500,7 +558,7 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
         {/* Collection Section */}
         <div className="mt-8 md:mt-12">
           <div className="mb-6">
-            <div 
+            <div
               onClick={onNavigateToCollections}
               className="cursor-pointer hover:opacity-80 transition-opacity"
             >
@@ -525,7 +583,8 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
                   <img
                     src={collection.image}
                     alt={collection.name}
-                    className="w-16 h-16 rounded-lg object-cover border border-[#2a2a2a]"
+                    className="w-16 h-16 rounded-lg object-cover"
+                    onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                   />
                   <div className="flex-1 text-left">
                     <div className="flex items-center gap-2 mb-1">
@@ -533,14 +592,19 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
                         {collection.name}
                       </div>
                       <BadgeCheck className="w-3 h-3 text-[#00ff88]" />
+                      {collection.blockchain && (
+                        <BlockchainIcon blockchain={collection.blockchain} size={14} className="opacity-80" />
+                      )}
                     </div>
                     <div className="text-xs text-gray-500 mb-2">
-                      {collection.totalSupply.toLocaleString()} items
+                      {collection.totalSupply > 0 ? `${collection.totalSupply.toLocaleString()} items` : '-'}
                     </div>
                     <div className="flex items-center gap-4 text-xs">
                       <div>
-                        <span className="text-gray-500">Floor: </span>
-                        <span className="text-[#00ff88]">{collection.floorPrice.toFixed(2)} Ξ</span>
+                      <span className="text-gray-500">Floor: </span>
+                      <span className="text-[#00ff88]">
+                        {collection.floorPrice > 0 ? `${collection.floorPrice.toFixed(2)} Ξ` : '-'}
+                      </span>
                       </div>
                       <div className={collection.change24h > 0 ? 'text-green-500' : 'text-red-500'}>
                         {collection.change24h > 0 ? '+' : ''}{collection.change24h.toFixed(1)}%
@@ -558,19 +622,19 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
             <div className="grid grid-cols-[auto_1fr_auto_auto_auto_auto_auto] gap-4 px-6 py-3 bg-[#1a1a1a] border-b border-[#2a2a2a] text-xs text-gray-500">
               <div className="w-8"></div>
               <div>Collection</div>
-              <div 
+              <div
                 className="cursor-pointer hover:text-[#00ff88] transition-colors w-32"
                 onClick={() => handleSort('floor')}
               >
                 Floor Price {sortBy === 'floor' && '↓'}
               </div>
-              <div 
+              <div
                 className="cursor-pointer hover:text-[#00ff88] transition-colors w-32"
                 onClick={() => handleSort('volume')}
               >
                 Volume {sortBy === 'volume' && '↓'}
               </div>
-              <div 
+              <div
                 className="cursor-pointer hover:text-[#00ff88] transition-colors w-32"
                 onClick={() => handleSort('change')}
               >
@@ -589,22 +653,21 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
                 >
                   <div className="w-8 flex items-center">
                     <button
-                      className={`transition-colors ${
-                        favorites.has(collection.id) 
-                          ? 'text-[#00ff88]' 
+                      className={`transition-colors ${favorites.has(collection.id)
+                          ? 'text-[#00ff88]'
                           : 'text-gray-500 hover:text-[#00ff88]'
-                      }`}
+                        }`}
                       onClick={(e) => {
                         e.stopPropagation();
                         toggleFavorite(collection.id);
                       }}
                     >
-                      <Star 
+                      <Star
                         className={`w-5 h-5 ${favorites.has(collection.id) ? 'fill-[#00ff88]' : ''}`}
                       />
                     </button>
                   </div>
-                  
+
                   <button
                     onClick={() => onNavigateToProject(collection.id)}
                     className="flex items-center gap-3 text-left"
@@ -612,12 +675,16 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
                     <img
                       src={collection.image}
                       alt={collection.name}
-                      className="w-12 h-12 rounded-lg object-cover border border-[#2a2a2a]"
+                      className="w-12 h-12 rounded-lg object-cover"
+                      onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                     />
                     <div>
                       <div className="hover:text-[#00ff88] transition-colors flex items-center gap-1.5">
                         {collection.name}
                         <BadgeCheck className="w-4 h-4 text-[#00ff88]" />
+                        {collection.blockchain && (
+                          <BlockchainIcon blockchain={collection.blockchain} size={16} className="opacity-80" />
+                        )}
                       </div>
                       <div className="text-xs text-gray-500 mt-0.5">
                         {collection.totalSupply.toLocaleString()} items
@@ -628,34 +695,40 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
                   <div className="w-32 flex items-center">
                     <div>
                       <div className="text-[#00ff88]">
-                        {collection.floorPrice.toFixed(2)} Ξ
+                        {collection.floorPrice > 0 ? `${collection.floorPrice.toFixed(2)} Ξ` : '-'}
                       </div>
                       <div className="text-xs text-gray-500">
-                        ${(collection.floorPrice * 2000).toFixed(0)}
+                        {collection.floorPrice > 0 ? `$${(collection.floorPrice * 2000).toFixed(0)}` : '-'}
                       </div>
                     </div>
                   </div>
 
                   <div className="w-32 flex items-center">
                     <div>
-                      <div>{collection.volume24h.toFixed(1)} Ξ</div>
+                      <div>{collection.volume24h > 0 ? `${collection.volume24h.toFixed(1)} Ξ` : '-'}</div>
                       <div className="text-xs text-gray-500">
-                        ${(collection.volume24h * 2000).toFixed(0)}
+                        {collection.volume24h > 0 ? `$${(collection.volume24h * 2000).toFixed(0)}` : '-'}
                       </div>
                     </div>
                   </div>
 
                   <div className="w-32 flex items-center">
-                    <div className={`flex items-center gap-1 ${
-                      collection.change24h > 0 ? 'text-green-500' : 'text-red-500'
-                    }`}>
-                      {collection.change24h > 0 ? (
-                        <TrendingUp className="w-4 h-4" />
-                      ) : (
-                        <TrendingDown className="w-4 h-4" />
-                      )}
-                      <span>{Math.abs(collection.change24h).toFixed(1)}%</span>
-                    </div>
+                    {collection.change24h !== 0 ? (
+                      <div
+                        className={`flex items-center gap-1 ${
+                          collection.change24h > 0 ? 'text-green-500' : 'text-red-500'
+                        }`}
+                      >
+                        {collection.change24h > 0 ? (
+                          <TrendingUp className="w-4 h-4" />
+                        ) : (
+                          <TrendingDown className="w-4 h-4" />
+                        )}
+                        <span>{Math.abs(collection.change24h).toFixed(1)}%</span>
+                      </div>
+                    ) : (
+                      <div className="text-xs text-gray-500">-</div>
+                    )}
                   </div>
 
                   <div className="w-28 flex items-center">
@@ -701,8 +774,9 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
                         src={sale.image}
                         alt={`${sale.collection} ${sale.tokenId}`}
                         className="w-12 h-12 md:w-16 md:h-16 rounded-lg object-cover border border-[#2a2a2a]"
+                        onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                       />
-                      
+
                       {/* Info Section */}
                       <div className="flex-1 text-left min-w-0">
                         <div className="flex items-center gap-2 mb-1">

@@ -1,4 +1,5 @@
 import { ArrowLeft, Users, Skull } from 'lucide-react';
+import { DEFAULT_FALLBACK } from '../utils/imagePlaceholder';
 
 interface WikiMainPageProps {
   onBack: () => void;
@@ -118,6 +119,7 @@ export function WikiMainPage({ onBack, onNavigateToWiki }: WikiMainPageProps) {
                   src={project.image}
                   alt={project.name}
                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                 />
                 <div className="absolute top-2 md:top-3 right-2 md:right-3">
                   <span className={`px-2 md:px-3 py-1 rounded-full text-[10px] md:text-xs ${

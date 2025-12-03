@@ -607,11 +607,6 @@ Do Kwon became:
 export function WikiPage({ projectId, onBack }: WikiPageProps) {
   const content = wikiContent[projectId] || '# Project Not Found\n\nThis wiki page does not exist yet.';
 
-  // Scroll to top when page loads or projectId changes
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [projectId]);
-
   return (
     <div className="min-h-screen bg-[#0a0a0a]">
       <div className="container mx-auto px-3 md:px-4 py-4 md:py-8 max-w-4xl">

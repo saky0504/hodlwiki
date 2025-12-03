@@ -1,11 +1,9 @@
 import { ArrowLeft, TrendingUp, TrendingDown, Star, BadgeCheck } from 'lucide-react';
 import { useState, useEffect } from 'react';
-import reaperDuckImage from '/imports/reaper-duck.png';
-import techDuckImage from '/imports/tech-duck.png';
-import golfDuck2Image from '/imports/golf-duck-2.png';
-import heartGnomeImage from '/imports/heart-gnome.png';
-import phantomBearImage from '/imports/phantom-bear.png';
-import golfDuckImage from '/imports/golf-duck.png';
+import { fetchContractData, fetchNFTMetadata, fetchImageFromIPFSGateways, fetchCollectionStats } from '../utils/contractUtils';
+import { BlockchainIcon } from './BlockchainIcon';
+import logoImage from '../../imports/logo.png';
+import { DEFAULT_FALLBACK } from '../utils/imagePlaceholder';
 
 interface Collection {
   id: string;
@@ -17,6 +15,7 @@ interface Collection {
   listedCount: number;
   totalSupply: number;
   dormantDays: number;
+  blockchain?: 'ethereum' | 'kaia' | 'terra' | 'zora';
 }
 
 interface CollectionListPageProps {
@@ -27,80 +26,161 @@ interface CollectionListPageProps {
 // Mock data for collections
 const collections: Collection[] = [
   {
-    id: 'dead-apes',
-    name: 'Deceased Apes Yacht Club',
-    image: reaperDuckImage,
-    floorPrice: 15.4,
-    volume24h: 342.8,
-    change24h: -12.4,
-    listedCount: 234,
-    totalSupply: 10000,
-    dormantDays: 7,
-  },
-  {
-    id: 'ghost-punks',
-    name: 'Spectral Punks',
-    image: techDuckImage,
-    floorPrice: 8.2,
-    volume24h: 156.3,
-    change24h: 5.7,
-    listedCount: 567,
-    totalSupply: 10000,
-    dormantDays: 2,
-  },
-  {
-    id: 'zombie-kids',
-    name: 'Undead Doodles',
-    image: golfDuck2Image,
-    floorPrice: 3.1,
-    volume24h: 89.4,
-    change24h: -3.2,
-    listedCount: 892,
-    totalSupply: 8888,
-    dormantDays: 14,
-  },
-  {
-    id: 'tomb-dragons',
-    name: 'Crypt Dragons',
-    image: heartGnomeImage,
-    floorPrice: 22.7,
-    volume24h: 445.1,
-    change24h: 18.3,
-    listedCount: 112,
-    totalSupply: 5000,
+    id: '0xbcafe3dca875b3b67a722ab73e971e0c73d14c34',
+    name: 'Duckup',
+    image: logoImage,
+    floorPrice: 0,
+    volume24h: 0,
+    change24h: 0,
+    listedCount: 0,
+    totalSupply: 0,
     dormantDays: 0,
+    blockchain: 'zora',
   },
   {
-    id: 'phantom-bears',
-    name: 'Phantom Bears',
-    image: phantomBearImage,
-    floorPrice: 1.8,
-    volume24h: 34.2,
-    change24h: -8.9,
-    listedCount: 1234,
-    totalSupply: 10000,
-    dormantDays: 30,
+    id: '0x8f5aa6b6dcd2d952a22920e8fe3f798471d05901',
+    name: '0x8f5a...5901',
+    image: logoImage,
+    floorPrice: 0,
+    volume24h: 0,
+    change24h: 0,
+    listedCount: 0,
+    totalSupply: 0,
+    dormantDays: 0,
+    blockchain: 'kaia',
   },
   {
-    id: 'skeletal-birds',
-    name: 'Bone Birds',
-    image: golfDuckImage,
-    floorPrice: 0.4,
-    volume24h: 12.1,
-    change24h: 2.1,
-    listedCount: 3421,
-    totalSupply: 10000,
-    dormantDays: 45,
+    id: '0x46dbdc7965cf3cd2257c054feab941a05ff46488',
+    name: '0x46db...6488',
+    image: logoImage,
+    floorPrice: 0,
+    volume24h: 0,
+    change24h: 0,
+    listedCount: 0,
+    totalSupply: 0,
+    dormantDays: 0,
+    blockchain: 'kaia',
+  },
+  {
+    id: '0xd643bb39f81ff9079436f726d2ed27abc547cb38',
+    name: '0xd643...cb38',
+    image: logoImage,
+    floorPrice: 0,
+    volume24h: 0,
+    change24h: 0,
+    listedCount: 0,
+    totalSupply: 0,
+    dormantDays: 0,
+    blockchain: 'kaia',
+  },
+  {
+    id: '0xce70eef5adac126c37c8bc0c1228d48b70066d03',
+    name: '0xce70...6d03',
+    image: logoImage,
+    floorPrice: 0,
+    volume24h: 0,
+    change24h: 0,
+    listedCount: 0,
+    totalSupply: 0,
+    dormantDays: 0,
+    blockchain: 'kaia',
+  },
+  {
+    id: '0x46fdfcb3cd89a1c54d36ee83a4adc184747b40d9',
+    name: '0x46fd...40d9',
+    image: logoImage,
+    floorPrice: 0,
+    volume24h: 0,
+    change24h: 0,
+    listedCount: 0,
+    totalSupply: 0,
+    dormantDays: 0,
+    blockchain: 'ethereum',
   },
 ];
 
 export function CollectionListPage({ onBack, onNavigateToProject }: CollectionListPageProps) {
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [sortBy, setSortBy] = useState<'floor' | 'volume' | 'change'>('volume');
+  const [collectionsState, setCollectionsState] = useState(collections);
 
-  // Scroll to top on mount
+  // Load contract data for contract address collections
   useEffect(() => {
-    window.scrollTo(0, 0);
+    const loadContractData = async () => {
+      const updatedCollections = await Promise.all(
+        collections.map(async (collection) => {
+          // Check if collection ID is an Ethereum contract address
+          if (collection.id.startsWith('0x') && collection.id.length === 42) {
+            try {
+              const blockchain = collection.blockchain || 'ethereum';
+              const [contractData, collectionStats] = await Promise.all([
+                fetchContractData(collection.id, blockchain),
+                fetchCollectionStats(collection.id, blockchain),
+              ]);
+              
+              // Fetch first NFT metadata to get thumbnail image
+              // Try multiple token IDs in case token ID 1 doesn't exist
+              let thumbnailImage = collection.image;
+              let imageFound = false;
+              const tokenIdsToTry = ['1', '0', '2', '3', '10', '100'];
+              
+              for (const tryTokenId of tokenIdsToTry) {
+                try {
+                  // Add delay to avoid rate limiting and reduce CORS errors
+                  await new Promise(resolve => setTimeout(resolve, 300));
+                  const nft = await fetchNFTMetadata(collection.id, tryTokenId, blockchain);
+                  if (nft && nft.image) {
+                    // Try multiple IPFS gateways and verify image loads
+                    const workingImageUrl = await fetchImageFromIPFSGateways(nft.image);
+                    if (workingImageUrl) {
+                      thumbnailImage = workingImageUrl;
+                      imageFound = true;
+                      break;
+                    }
+                  }
+                } catch (e) {
+                  // Try next token ID
+                  continue;
+                }
+              }
+              
+              // Update collection with contract data
+              const newName = contractData.name && 
+                contractData.name.trim() !== '' && 
+                !contractData.name.match(/^0x[a-fA-F0-9]{4}\.\.\.[a-fA-F0-9]{4}$/) &&
+                contractData.name !== collection.id
+                ? contractData.name 
+                : collection.name;
+              
+              const newImage = imageFound && thumbnailImage ? thumbnailImage : collection.image;
+              
+              return {
+                ...collection,
+                name: newName,
+                totalSupply: contractData.totalSupply > 0 
+                  ? contractData.totalSupply 
+                  : collection.totalSupply,
+                image: newImage,
+                blockchain: blockchain,
+                // Update with real stats if available
+                floorPrice: collectionStats.floorPrice > 0 ? collectionStats.floorPrice : collection.floorPrice,
+                volume24h: collectionStats.volume24h > 0 ? collectionStats.volume24h : collection.volume24h,
+                change24h: collectionStats.change24h !== 0 ? collectionStats.change24h : collection.change24h,
+                listedCount: collectionStats.listedCount > 0 ? collectionStats.listedCount : collection.listedCount,
+                dormantDays: collectionStats.dormantDays !== undefined ? collectionStats.dormantDays : collection.dormantDays,
+              };
+                  } catch (error) {
+                    // Silently handle errors - use original collection data
+                    return collection;
+            }
+          }
+          return collection;
+        })
+      );
+      setCollectionsState(updatedCollections);
+    };
+
+    loadContractData();
   }, []);
 
   const toggleFavorite = (id: string) => {
@@ -119,7 +199,7 @@ export function CollectionListPage({ onBack, onNavigateToProject }: CollectionLi
     setSortBy(type);
   };
 
-  const sortedCollections = [...collections].sort((a, b) => {
+  const sortedCollections = [...collectionsState].sort((a, b) => {
     switch (sortBy) {
       case 'floor':
         return b.floorPrice - a.floorPrice;
@@ -166,7 +246,8 @@ export function CollectionListPage({ onBack, onNavigateToProject }: CollectionLi
                 <img
                   src={collection.image}
                   alt={collection.name}
-                  className="w-16 h-16 rounded-lg object-cover border border-[#2a2a2a]"
+                  className="w-16 h-16 rounded-lg object-cover"
+                  onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                 />
                 <div className="flex-1 text-left">
                   <div className="flex items-center gap-2 mb-1">
@@ -174,14 +255,19 @@ export function CollectionListPage({ onBack, onNavigateToProject }: CollectionLi
                       {collection.name}
                     </div>
                     <BadgeCheck className="w-3 h-3 text-[#00ff88]" />
+                    {collection.blockchain && (
+                      <BlockchainIcon blockchain={collection.blockchain} size={14} className="opacity-80" />
+                    )}
                   </div>
                   <div className="text-xs text-gray-500 mb-2">
-                    {collection.totalSupply.toLocaleString()} items
+                    {collection.totalSupply > 0 ? `${collection.totalSupply.toLocaleString()} items` : '-'}
                   </div>
                   <div className="flex items-center gap-4 text-xs">
                     <div>
-                      <span className="text-gray-500">Floor: </span>
-                      <span className="text-[#00ff88]">{collection.floorPrice.toFixed(2)} Ξ</span>
+                    <span className="text-gray-500">Floor: </span>
+                    <span className="text-[#00ff88]">
+                      {collection.floorPrice > 0 ? `${collection.floorPrice.toFixed(2)} Ξ` : '-'}
+                    </span>
                     </div>
                     <div className={collection.change24h > 0 ? 'text-green-500' : 'text-red-500'}>
                       {collection.change24h > 0 ? '+' : ''}{collection.change24h.toFixed(1)}%
@@ -253,12 +339,15 @@ export function CollectionListPage({ onBack, onNavigateToProject }: CollectionLi
                   <img
                     src={collection.image}
                     alt={collection.name}
-                    className="w-12 h-12 rounded-lg object-cover border border-[#2a2a2a]"
+                    className="w-12 h-12 rounded-lg object-cover"
                   />
                   <div>
                     <div className="hover:text-[#00ff88] transition-colors flex items-center gap-1.5">
                       {collection.name}
                       <BadgeCheck className="w-4 h-4 text-[#00ff88]" />
+                      {collection.blockchain && (
+                        <BlockchainIcon blockchain={collection.blockchain} size={16} className="opacity-80" />
+                      )}
                     </div>
                     <div className="text-xs text-gray-500 mt-0.5">
                       {collection.totalSupply.toLocaleString()} items
@@ -269,48 +358,54 @@ export function CollectionListPage({ onBack, onNavigateToProject }: CollectionLi
                 <div className="w-32 flex items-center">
                   <div>
                     <div className="text-[#00ff88]">
-                      {collection.floorPrice.toFixed(2)} Ξ
+                      {collection.floorPrice > 0 ? `${collection.floorPrice.toFixed(2)} Ξ` : '-'}
                     </div>
                     <div className="text-xs text-gray-500">
-                      ${(collection.floorPrice * 2000).toFixed(0)}
+                      {collection.floorPrice > 0 ? `$${(collection.floorPrice * 2000).toFixed(0)}` : '-'}
                     </div>
                   </div>
                 </div>
 
                 <div className="w-32 flex items-center">
                   <div>
-                    <div>{collection.volume24h.toFixed(1)} Ξ</div>
+                    <div>{collection.volume24h > 0 ? `${collection.volume24h.toFixed(1)} Ξ` : '-'}</div>
                     <div className="text-xs text-gray-500">
-                      ${(collection.volume24h * 2000).toFixed(0)}
+                      {collection.volume24h > 0 ? `$${(collection.volume24h * 2000).toFixed(0)}` : '-'}
                     </div>
                   </div>
                 </div>
 
                 <div className="w-32 flex items-center">
-                  <div className={`flex items-center gap-1 ${
-                    collection.change24h > 0 ? 'text-green-500' : 'text-red-500'
-                  }`}>
-                    {collection.change24h > 0 ? (
-                      <TrendingUp className="w-4 h-4" />
-                    ) : (
-                      <TrendingDown className="w-4 h-4" />
-                    )}
-                    <span>{Math.abs(collection.change24h).toFixed(1)}%</span>
-                  </div>
+                  {collection.change24h !== 0 ? (
+                    <div
+                      className={`flex items-center gap-1 ${
+                        collection.change24h > 0 ? 'text-green-500' : 'text-red-500'
+                      }`}
+                    >
+                      {collection.change24h > 0 ? (
+                        <TrendingUp className="w-4 h-4" />
+                      ) : (
+                        <TrendingDown className="w-4 h-4" />
+                      )}
+                      <span>{Math.abs(collection.change24h).toFixed(1)}%</span>
+                    </div>
+                  ) : (
+                    <div className="text-xs text-gray-500">-</div>
+                  )}
                 </div>
 
                 <div className="w-28 flex items-center">
                   <div className="text-sm text-gray-400">
-                    {collection.dormantDays === 0 ? (
-                      <span className="text-[#00ff88]">Fucking alive!!</span>
-                    ) : (
+                    {collection.dormantDays > 0 ? (
                       <span>{collection.dormantDays}d ago</span>
+                    ) : (
+                      <span>-</span>
                     )}
                   </div>
                 </div>
 
                 <div className="w-20 flex items-center justify-end text-gray-400 text-sm">
-                  {collection.listedCount}
+                  {collection.listedCount > 0 ? collection.listedCount : '-'}
                 </div>
               </div>
             ))}

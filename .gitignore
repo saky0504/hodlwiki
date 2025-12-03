@@ -20,6 +20,9 @@ dist-ssr
 .env.local
 .env.*.local
 
+# Project info (local only, contains sensitive info)
+.project-info.local.md
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
