@@ -118,6 +118,34 @@ export default defineConfig({
     host: '0.0.0.0', // 외부 접속 허용
     port: 3000,
     strictPort: false,
+    proxy: {
+      // RPC 프록시 - CORS 문제 해결
+      '/api/rpc/ethereum': {
+        target: 'https://eth.llamarpc.com',
+        changeOrigin: true,
+        rewrite: (path) => '',
+        configure: (proxy, options) => {
+          proxy.on('proxyReq', (proxyReq, req, res) => {
+            proxyReq.setHeader('Origin', 'https://eth.llamarpc.com');
+          });
+        },
+      },
+      '/api/rpc/kaia': {
+        target: 'https://public-en.node.kaia.io',
+        changeOrigin: true,
+        rewrite: (path) => '',
+        configure: (proxy, options) => {
+          proxy.on('proxyReq', (proxyReq, req, res) => {
+            proxyReq.setHeader('Origin', 'https://public-en.node.kaia.io');
+          });
+        },
+      },
+      '/api/rpc/zora': {
+        target: 'https://rpc.zora.energy',
+        changeOrigin: true,
+        rewrite: (path) => '',
+      },
+    },
   },
   resolve: {
     alias: {

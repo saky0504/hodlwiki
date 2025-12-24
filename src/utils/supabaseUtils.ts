@@ -13,11 +13,14 @@ export async function fetchNFTsFromSupabase(
   count: number = 20,
 ): Promise<SupabaseNFTPageResult> {
   try {
+    // Normalize contract address to lowercase (Supabase stores in lowercase)
+    const normalizedAddress = contractAddress.toLowerCase();
+    
     // Get total count
     const { count: totalCount, error: countError } = await supabase
       .from('nfts')
       .select('*', { count: 'exact', head: true })
-      .eq('contract_address', contractAddress);
+      .eq('contract_address', normalizedAddress);
 
     if (countError) throw countError;
 
@@ -25,7 +28,7 @@ export async function fetchNFTsFromSupabase(
     const { data, error } = await supabase
       .from('nfts')
       .select('*')
-      .eq('contract_address', contractAddress)
+      .eq('contract_address', normalizedAddress)
       .order('token_id', { ascending: true })
       .range(start, start + count - 1);
 
@@ -41,7 +44,12 @@ export async function fetchNFTsFromSupabase(
       total: totalCount ?? data.length,
     };
   } catch (error) {
-    console.error('Error fetching from Supabase:', error);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const isDev = typeof window !== 'undefined' && typeof (import.meta as any) !== 'undefined' && !!(import.meta as any).env?.DEV;
+    if (isDev) {
+      // eslint-disable-next-line no-console
+      console.error('Error fetching from Supabase:', error);
+    }
     return { nfts: [], hasMore: false, total: 0 };
   }
 }

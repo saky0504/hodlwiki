@@ -61,10 +61,9 @@ export function NFTImage({
             useCache: true,
           });
         } else {
-          // 일반 URL이면 그대로 사용
-          if (src.startsWith('http://') || src.startsWith('https://') || src.startsWith('data:')) {
-            url = src;
-          }
+          // 일반 URL이면 그대로 사용 (로컬 파일 경로 포함)
+          // 로컬 파일 경로는 Vite가 처리하므로 그대로 사용
+          url = src;
         }
 
         if (cancelled) return;

@@ -1,187 +1,21 @@
 import { ArrowLeft, TrendingUp, TrendingDown, Star, BadgeCheck } from 'lucide-react';
-import { useState, useEffect } from 'react';
-import { fetchContractData, fetchNFTMetadata, fetchImageFromIPFSGateways, fetchCollectionStats } from '../utils/contractUtils';
+import { useState } from 'react';
 import { BlockchainIcon } from './BlockchainIcon';
-import logoImage from '../../imports/logo.png';
 import { DEFAULT_FALLBACK } from '../utils/imagePlaceholder';
-
-interface Collection {
-  id: string;
-  name: string;
-  image: string;
-  floorPrice: number;
-  volume24h: number;
-  change24h: number;
-  listedCount: number;
-  totalSupply: number;
-  dormantDays: number;
-  blockchain?: 'ethereum' | 'kaia' | 'terra' | 'zora';
-}
+import { useCollectionData, type CollectionData } from '../hooks/useCollectionData';
+import { NFTImage } from './common/NFTImage';
 
 interface CollectionListPageProps {
   onBack: () => void;
   onNavigateToProject: (projectId: string) => void;
 }
 
-// Mock data for collections
-const collections: Collection[] = [
-  {
-    id: '0xbcafe3dca875b3b67a722ab73e971e0c73d14c34',
-    name: 'Duckup',
-    image: logoImage,
-    floorPrice: 0,
-    volume24h: 0,
-    change24h: 0,
-    listedCount: 0,
-    totalSupply: 0,
-    dormantDays: 0,
-    blockchain: 'zora',
-  },
-  {
-    id: '0x8f5aa6b6dcd2d952a22920e8fe3f798471d05901',
-    name: '0x8f5a...5901',
-    image: logoImage,
-    floorPrice: 0,
-    volume24h: 0,
-    change24h: 0,
-    listedCount: 0,
-    totalSupply: 0,
-    dormantDays: 0,
-    blockchain: 'kaia',
-  },
-  {
-    id: '0x46dbdc7965cf3cd2257c054feab941a05ff46488',
-    name: '0x46db...6488',
-    image: logoImage,
-    floorPrice: 0,
-    volume24h: 0,
-    change24h: 0,
-    listedCount: 0,
-    totalSupply: 0,
-    dormantDays: 0,
-    blockchain: 'kaia',
-  },
-  {
-    id: '0xd643bb39f81ff9079436f726d2ed27abc547cb38',
-    name: '0xd643...cb38',
-    image: logoImage,
-    floorPrice: 0,
-    volume24h: 0,
-    change24h: 0,
-    listedCount: 0,
-    totalSupply: 0,
-    dormantDays: 0,
-    blockchain: 'kaia',
-  },
-  {
-    id: '0xce70eef5adac126c37c8bc0c1228d48b70066d03',
-    name: '0xce70...6d03',
-    image: logoImage,
-    floorPrice: 0,
-    volume24h: 0,
-    change24h: 0,
-    listedCount: 0,
-    totalSupply: 0,
-    dormantDays: 0,
-    blockchain: 'kaia',
-  },
-  {
-    id: '0x46fdfcb3cd89a1c54d36ee83a4adc184747b40d9',
-    name: '0x46fd...40d9',
-    image: logoImage,
-    floorPrice: 0,
-    volume24h: 0,
-    change24h: 0,
-    listedCount: 0,
-    totalSupply: 0,
-    dormantDays: 0,
-    blockchain: 'ethereum',
-  },
-];
-
 export function CollectionListPage({ onBack, onNavigateToProject }: CollectionListPageProps) {
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
   const [sortBy, setSortBy] = useState<'floor' | 'volume' | 'change'>('volume');
-  const [collectionsState, setCollectionsState] = useState(collections);
-
-  // Load contract data for contract address collections
-  useEffect(() => {
-    const loadContractData = async () => {
-      const updatedCollections = await Promise.all(
-        collections.map(async (collection) => {
-          // Check if collection ID is an Ethereum contract address
-          if (collection.id.startsWith('0x') && collection.id.length === 42) {
-            try {
-              const blockchain = collection.blockchain || 'ethereum';
-              const [contractData, collectionStats] = await Promise.all([
-                fetchContractData(collection.id, blockchain),
-                fetchCollectionStats(collection.id, blockchain),
-              ]);
-              
-              // Fetch first NFT metadata to get thumbnail image
-              // Try multiple token IDs in case token ID 1 doesn't exist
-              let thumbnailImage = collection.image;
-              let imageFound = false;
-              const tokenIdsToTry = ['1', '0', '2', '3', '10', '100'];
-              
-              for (const tryTokenId of tokenIdsToTry) {
-                try {
-                  // Add delay to avoid rate limiting and reduce CORS errors
-                  await new Promise(resolve => setTimeout(resolve, 300));
-                  const nft = await fetchNFTMetadata(collection.id, tryTokenId, blockchain);
-                  if (nft && nft.image) {
-                    // Try multiple IPFS gateways and verify image loads
-                    const workingImageUrl = await fetchImageFromIPFSGateways(nft.image);
-                    if (workingImageUrl) {
-                      thumbnailImage = workingImageUrl;
-                      imageFound = true;
-                      break;
-                    }
-                  }
-                } catch (e) {
-                  // Try next token ID
-                  continue;
-                }
-              }
-              
-              // Update collection with contract data
-              const newName = contractData.name && 
-                contractData.name.trim() !== '' && 
-                !contractData.name.match(/^0x[a-fA-F0-9]{4}\.\.\.[a-fA-F0-9]{4}$/) &&
-                contractData.name !== collection.id
-                ? contractData.name 
-                : collection.name;
-              
-              const newImage = imageFound && thumbnailImage ? thumbnailImage : collection.image;
-              
-              return {
-                ...collection,
-                name: newName,
-                totalSupply: contractData.totalSupply > 0 
-                  ? contractData.totalSupply 
-                  : collection.totalSupply,
-                image: newImage,
-                blockchain: blockchain,
-                // Update with real stats if available
-                floorPrice: collectionStats.floorPrice > 0 ? collectionStats.floorPrice : collection.floorPrice,
-                volume24h: collectionStats.volume24h > 0 ? collectionStats.volume24h : collection.volume24h,
-                change24h: collectionStats.change24h !== 0 ? collectionStats.change24h : collection.change24h,
-                listedCount: collectionStats.listedCount > 0 ? collectionStats.listedCount : collection.listedCount,
-                dormantDays: collectionStats.dormantDays !== undefined ? collectionStats.dormantDays : collection.dormantDays,
-              };
-                  } catch (error) {
-                    // Silently handle errors - use original collection data
-                    return collection;
-            }
-          }
-          return collection;
-        })
-      );
-      setCollectionsState(updatedCollections);
-    };
-
-    loadContractData();
-  }, []);
+  
+  // 공통 데이터 훅 사용 - MainPage와 같은 데이터 소스
+  const { collections: collectionsState, loading } = useCollectionData();
 
   const toggleFavorite = (id: string) => {
     setFavorites(prev => {
@@ -234,20 +68,26 @@ export function CollectionListPage({ onBack, onNavigateToProject }: CollectionLi
           </p>
         </div>
 
+        {/* Loading State */}
+        {loading && (
+          <div className="text-center py-12 text-gray-400">
+            Loading collections...
+          </div>
+        )}
+
         {/* Mobile View - Card Layout */}
         <div className="md:hidden space-y-3">
-          {sortedCollections.map((collection) => (
+          {!loading && sortedCollections.map((collection) => (
             <button
               key={collection.id}
               onClick={() => onNavigateToProject(collection.id)}
               className="w-full bg-[#0f0f0f] border border-[#1a1a1a] rounded-lg p-4 hover:border-[#00ff88] transition-colors"
             >
               <div className="flex gap-3">
-                <img
+                <NFTImage
                   src={collection.image}
                   alt={collection.name}
                   className="w-16 h-16 rounded-lg object-cover"
-                  onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                 />
                 <div className="flex-1 text-left">
                   <div className="flex items-center gap-2 mb-1">
@@ -260,7 +100,7 @@ export function CollectionListPage({ onBack, onNavigateToProject }: CollectionLi
                     )}
                   </div>
                   <div className="text-xs text-gray-500 mb-2">
-                    {collection.totalSupply > 0 ? `${collection.totalSupply.toLocaleString()} items` : '-'}
+                    {collection.totalSupply > 0 ? `${collection.totalSupply.toLocaleString()} items` : '0 items'}
                   </div>
                   <div className="flex items-center gap-4 text-xs">
                     <div>
@@ -309,7 +149,7 @@ export function CollectionListPage({ onBack, onNavigateToProject }: CollectionLi
 
           {/* Table Body */}
           <div className="divide-y divide-[#1a1a1a]">
-            {sortedCollections.map((collection) => (
+            {!loading && sortedCollections.map((collection) => (
               <div
                 key={collection.id}
                 className="grid grid-cols-[auto_1fr_auto_auto_auto_auto_auto] gap-4 px-6 py-4 hover:bg-[#1a1a1a] transition-colors"
@@ -336,7 +176,7 @@ export function CollectionListPage({ onBack, onNavigateToProject }: CollectionLi
                   onClick={() => onNavigateToProject(collection.id)}
                   className="flex items-center gap-3 text-left"
                 >
-                  <img
+                  <NFTImage
                     src={collection.image}
                     alt={collection.name}
                     className="w-12 h-12 rounded-lg object-cover"
@@ -350,7 +190,7 @@ export function CollectionListPage({ onBack, onNavigateToProject }: CollectionLi
                       )}
                     </div>
                     <div className="text-xs text-gray-500 mt-0.5">
-                      {collection.totalSupply.toLocaleString()} items
+                      {collection.totalSupply > 0 ? `${collection.totalSupply.toLocaleString()} items` : '0 items'}
                     </div>
                   </div>
                 </button>
@@ -396,7 +236,9 @@ export function CollectionListPage({ onBack, onNavigateToProject }: CollectionLi
 
                 <div className="w-28 flex items-center">
                   <div className="text-sm text-gray-400">
-                    {collection.dormantDays > 0 ? (
+                    {collection.hasActivity24h ? (
+                      <span className="text-[#00ff88]">Active</span>
+                    ) : collection.dormantDays > 0 ? (
                       <span>{collection.dormantDays}d ago</span>
                     ) : (
                       <span>-</span>

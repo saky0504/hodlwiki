@@ -1,6 +1,6 @@
 import { Search, ChevronDown, Wallet, Menu, BookOpen, Grid, Send, Github, Mail, Copy } from 'lucide-react';
 import { useState } from 'react';
-import logoImage from '../../imports/reaper-duck.png';
+import logoImage from '../../imports/logo.png';
 import buyMeCoffeeImage from '../../imports/buy-me-coffee.png';
 import { createCopyHandler } from '../utils/copyToClipboard';
 
@@ -194,10 +194,10 @@ export function Layout({ children, currentPage, onNavigate, selectedChain, onCha
                 </div>
                 <div className="flex items-center justify-end gap-2 bg-[#0f0f0f] rounded px-3 py-2">
                   <code className="text-[10px] md:text-xs text-[#00ff88]">
-                    contact@hodl.wiki
+                    just@hodl.wiki
                   </code>
                   <button 
-                    onClick={createCopyHandler('contact@hodl.wiki')}
+                    onClick={createCopyHandler('just@hodl.wiki')}
                     className="hover:text-[#00ff88] transition-colors flex-shrink-0"
                     title="Copy email address"
                   >

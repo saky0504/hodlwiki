@@ -1,13 +1,10 @@
 import { TrendingUp, TrendingDown, Activity, Star, BadgeCheck } from 'lucide-react';
-import { useState, useEffect } from 'react';
-import { fetchContractData, fetchCollectionStats } from '../utils/contractUtils';
+import { useState, useEffect, useMemo } from 'react';
 import { BlockchainIcon } from './BlockchainIcon';
-// Main page cover images (cover1-cover5)
-import cover1 from '../../imports/cover1.png';
-import cover2 from '../../imports/cover2.png';
-import cover3 from '../../imports/cover3.png';
-import cover4 from '../../imports/cover4.png';
-import cover5 from '../../imports/cover5.png';
+import { bannerSlidesConfig } from '../config/projectConfig';
+import { loadProjectData } from '../utils/projectDataLoader';
+import { useCollectionData } from '../hooks/useCollectionData';
+import { NFTImage } from './common/NFTImage';
 
 // Other collection images
 import logoImage from '../../imports/logo.png';
@@ -32,155 +29,23 @@ interface MainPageProps {
   onNavigateToWiki: (projectId: string) => void;
   onNavigateToWikiMain?: () => void;
   onNavigateToCollections?: () => void;
-  onNavigateToNFT?: (projectId: string, tokenId: string) => void;
+  onNavigateToNFT?: (projectId: string, tokenId: string, blockchain?: 'ethereum' | 'kaia' | 'terra' | 'zora') => void;
 }
 
-// Mock data for collections
-const mockCollections: Collection[] = [
-  {
-    id: '0xbcafe3dca875b3b67a722ab73e971e0c73d14c34',
-    name: 'Duckup',
-    image: logoImage,
-    // 온체인/마켓에서 불러오기 전까지는 의미 있는 숫자를 보여주지 않는다.
-    floorPrice: 0,
-    volume24h: 0,
-    change24h: 0,
-    listedCount: 0,
-    totalSupply: 0,
-    dormantDays: 0,
-    blockchain: 'zora',
-  },
-  {
-    id: '0x8f5aa6b6dcd2d952a22920e8fe3f798471d05901',
-    name: '0x8f5a...5901',
-    image: logoImage,
-    floorPrice: 0,
-    volume24h: 0,
-    change24h: 0,
-    listedCount: 0,
-    totalSupply: 0,
-    dormantDays: 0,
-    blockchain: 'kaia',
-  },
-  {
-    id: '0x46dbdc7965cf3cd2257c054feab941a05ff46488',
-    name: '0x46db...6488',
-    image: logoImage,
-    floorPrice: 0,
-    volume24h: 0,
-    change24h: 0,
-    listedCount: 0,
-    totalSupply: 0,
-    dormantDays: 0,
-    blockchain: 'kaia',
-  },
-  {
-    id: '0xd643bb39f81ff9079436f726d2ed27abc547cb38',
-    name: '0xd643...cb38',
-    image: logoImage,
-    floorPrice: 0,
-    volume24h: 0,
-    change24h: 0,
-    listedCount: 0,
-    totalSupply: 0,
-    dormantDays: 0,
-    blockchain: 'kaia',
-  },
-  {
-    id: '0xce70eef5adac126c37c8bc0c1228d48b70066d03',
-    name: '0xce70...6d03',
-    image: logoImage,
-    floorPrice: 0,
-    volume24h: 0,
-    change24h: 0,
-    listedCount: 0,
-    totalSupply: 0,
-    dormantDays: 0,
-    blockchain: 'kaia',
-  },
-  {
-    id: '0x46fdfcb3cd89a1c54d36ee83a4adc184747b40d9',
-    name: '0x46fd...40d9',
-    image: logoImage,
-    floorPrice: 0,
-    volume24h: 0,
-    change24h: 0,
-    listedCount: 0,
-    totalSupply: 0,
-    dormantDays: 0,
-    blockchain: 'ethereum',
-  },
-];
+// Collections는 공통 훅에서 가져옵니다 (CollectionListPage와 동일한 데이터 소스)
 
-// Mock recent sales
-const recentSales = [
-  {
-    id: 'dead-apes',
-    collection: 'Deceased Apes Yacht Club',
-    tokenId: '#4521',
-    image: reaperDuckImage,
-    price: 15.8,
-    from: '0x1a2b...3c4d',
-    to: '0x5e6f...7g8h',
-    time: '2m ago',
-    type: 'sale'
-  },
-  {
-    id: 'ghost-punks',
-    collection: 'Spectral Punks',
-    tokenId: '#892',
-    image: reaperDuckImage,
-    price: 8.5,
-    from: '0x9i0j...1k2l',
-    to: '0x3m4n...5o6p',
-    time: '4m ago',
-    type: 'sale'
-  },
-  {
-    id: 'tomb-dragons',
-    collection: 'Crypt Dragons',
-    tokenId: '#231',
-    image: reaperDuckImage,
-    price: 23.2,
-    from: '0x7q8r...9s0t',
-    to: '0x1u2v...3w4x',
-    time: '7m ago',
-    type: 'sale'
-  },
-  {
-    id: 'zombie-kids',
-    collection: 'Undead Doodles',
-    tokenId: '#7821',
-    image: reaperDuckImage,
-    price: 3.3,
-    from: '0x5y6z...7a8b',
-    to: '0x9c0d...1e2f',
-    time: '11m ago',
-    type: 'sale'
-  },
-  {
-    id: 'phantom-bears',
-    collection: 'Phantom Bears',
-    tokenId: '#1523',
-    image: reaperDuckImage,
-    price: 1.9,
-    from: '0x3g4h...5i6j',
-    to: '0x7k8l...9m0n',
-    time: '15m ago',
-    type: 'sale'
-  },
-  {
-    id: 'bitcoin-clowns',
-    collection: 'Bitcoin Clowns',
-    tokenId: '#456',
-    image: reaperDuckImage,
-    price: 5.7,
-    from: '0x1o2p...3q4r',
-    to: '0x5s6t...7u8v',
-    time: '18m ago',
-    type: 'sale'
-  },
-];
+// Recent sales interface - 실제 데이터로 채워짐
+interface RecentSale {
+  id: string;
+  collection: string;
+  tokenId: string;
+  image: string;
+  price?: number;
+  from?: string;
+  to?: string;
+  time: string;
+  type: 'sale' | 'transfer' | 'mint';
+}
 
 // Mock wiki projects - forgotten projects
 const wikiProjects = [
@@ -223,125 +88,171 @@ const wikiProjects = [
 
 export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWikiMain, onNavigateToCollections, onNavigateToNFT }: MainPageProps) {
   const [sortBy, setSortBy] = useState<'volume' | 'floor' | 'change'>('volume');
-  const [sortedCollections, setSortedCollections] = useState(mockCollections);
   const [currentSlide, setCurrentSlide] = useState(0);
   const totalSlides = 5;
   const [favorites, setFavorites] = useState<Set<string>>(new Set());
+  
+  // 공통 컬렉션 데이터 훅 사용 - CollectionListPage와 같은 데이터 소스 (캐시 공유)
+  const { collections: allCollections } = useCollectionData();
+  
+  // 최근 업데이트된 NFT 목록 (Alive 섹션용)
+  const [recentSales, setRecentSales] = useState<RecentSale[]>([]);
+  
+  // Banner slide project data state
+  interface BannerProjectData {
+    name?: string;
+    creator?: string;
+    image?: string; // 프로젝트 로고/이미지
+    floorPrice?: number;
+    items?: number;
+    totalVolume?: number;
+    listedPercent?: number;
+  }
+  
+  const [bannerProjectData, setBannerProjectData] = useState<Record<number, BannerProjectData>>({});
 
-  // Load contract data and basic stats for contract address collections
+  // Banner slides with project data - 설정 파일에서 가져오기
+  // Admin이 src/config/projectConfig.ts에서 관리할 수 있습니다
+  const bannerSlides = useMemo(() => bannerSlidesConfig, []);
+  
+  // Load banner slide project data from IPFS/contract
   useEffect(() => {
-    const loadContractData = async () => {
-      const updatedCollections = await Promise.all(
-        mockCollections.map(async (collection) => {
-          // Check if collection ID is an Ethereum contract address
-          if (collection.id.startsWith('0x') && collection.id.length === 42) {
-            try {
-              const blockchain = collection.blockchain || 'ethereum';
-              const [contractData, collectionStats] = await Promise.all([
-                fetchContractData(collection.id, blockchain),
-                fetchCollectionStats(collection.id, blockchain),
-              ]);
+    const loadBannerData = async () => {
+      const dataPromises = bannerSlides.map(async (slide, index) => {
+        if (!slide.contractAddress || !slide.contractAddress.startsWith('0x') || slide.contractAddress.length !== 42) {
+          return { index, data: null };
+        }
+        
+        const lowerAddr = slide.contractAddress.toLowerCase();
 
-              // Update collection with contract data
-              const newName = contractData.name &&
-                contractData.name.trim() !== '' &&
-                !contractData.name.match(/^0x[a-fA-F0-9]{4}\.\.\.[a-fA-F0-9]{4}$/) &&
-                contractData.name !== collection.id
-                ? contractData.name
-                : collection.name;
+        // 1) 우선 공통 컬렉션 데이터(useCollectionData)에서 매칭 시도
+        const fromCollections = allCollections.find(
+          (c) => c.id.toLowerCase() === lowerAddr,
+        );
 
-              return {
-                ...collection,
-                name: newName,
-                totalSupply: contractData.totalSupply > 0
-                  ? contractData.totalSupply
-                  : collection.totalSupply,
-                image: collection.image,
-                blockchain: collection.blockchain || 'ethereum',
-                // Update with real stats if available
-                floorPrice: collectionStats.floorPrice > 0 ? collectionStats.floorPrice : collection.floorPrice,
-                volume24h: collectionStats.volume24h > 0 ? collectionStats.volume24h : collection.volume24h,
-                change24h: collectionStats.change24h !== 0 ? collectionStats.change24h : collection.change24h,
-                listedCount: collectionStats.listedCount > 0 ? collectionStats.listedCount : collection.listedCount,
-                dormantDays: collectionStats.dormantDays !== undefined ? collectionStats.dormantDays : collection.dormantDays,
-              };
-            } catch (error) {
-              // Silently handle errors - use original collection data
-              return collection;
-            }
+        if (fromCollections) {
+          const fromColData: BannerProjectData = {
+            name: fromCollections.name,
+            image: fromCollections.image || undefined,
+            floorPrice:
+              fromCollections.floorPrice > 0 ? fromCollections.floorPrice : undefined,
+            items:
+              fromCollections.totalSupply > 0
+                ? fromCollections.totalSupply
+                : undefined,
+            totalVolume:
+              fromCollections.volume24h > 0
+                ? fromCollections.volume24h
+                : undefined,
+            listedPercent:
+              fromCollections.totalSupply > 0 && fromCollections.listedCount > 0
+                ? (fromCollections.listedCount / fromCollections.totalSupply) * 100
+                : undefined,
+          };
+
+          return { index, data: fromColData };
+        }
+
+        // 2) 없다면 설정 파일 기본값만 사용 (RPC 호출 최소화)
+        // useCollectionData에서 이미 로드 중이므로 여기서는 기본값만 사용
+        const { collectionsConfig } = await import('../config/projectConfig');
+        const configItem = collectionsConfig.find(
+          (c) => c.id.toLowerCase() === lowerAddr
+        );
+        
+        return {
+          index,
+          data: {
+            name: configItem?.name || slide.contractAddress.slice(0, 6) + '...' + slide.contractAddress.slice(-4),
           }
-          return collection;
-        })
-      );
-      setSortedCollections(updatedCollections);
+        };
+      });
+      
+      const results = await Promise.all(dataPromises);
+      const newData: Record<number, BannerProjectData> = {};
+      results.forEach(({ index, data }) => {
+        if (data) {
+          newData[index] = data;
+        }
+      });
+      setBannerProjectData(newData);
+    };
+    
+    loadBannerData();
+  }, [bannerSlides, allCollections]);
+
+  // 최근 업데이트된 NFT 로드 (Alive 섹션용)
+  useEffect(() => {
+    const loadRecentNFTs = async () => {
+      try {
+        const { supabase } = await import('../utils/supabaseClient');
+        const { data, error } = await supabase
+          .from('nfts')
+          .select('contract_address, token_id, name, image, updated_at')
+          .order('updated_at', { ascending: false })
+          .limit(6);
+
+        if (error || !data || data.length === 0) {
+          setRecentSales([]);
+          return;
+        }
+
+        // 컬렉션 이름을 설정 파일에서 가져오기 (collections 테이블 조회 제거 - 404 에러 방지)
+        const { collectionsConfig } = await import('../config/projectConfig');
+        const collectionMap = new Map<string, string>();
+        
+        // 설정 파일에서 컬렉션 이름 매핑
+        const uniqueAddresses = [...new Set(data.map(nft => nft.contract_address))];
+        uniqueAddresses.forEach(address => {
+          const configItem = collectionsConfig.find(c => c.id.toLowerCase() === address.toLowerCase());
+          if (configItem?.name) {
+            collectionMap.set(address, configItem.name);
+          }
+        });
+
+        // 컬렉션 이름 매핑
+        const sales: RecentSale[] = data.map((nft) => {
+            const collectionName = collectionMap.get(nft.contract_address) || nft.contract_address.slice(0, 6) + '...' + nft.contract_address.slice(-4);
+            
+            // 시간 계산
+            const updatedAt = nft.updated_at ? new Date(nft.updated_at) : new Date();
+            const now = new Date();
+            const diffMs = now.getTime() - updatedAt.getTime();
+            const diffMins = Math.floor(diffMs / 60000);
+            const diffHours = Math.floor(diffMs / 3600000);
+            const diffDays = Math.floor(diffMs / 86400000);
+            
+            let timeStr = '';
+            if (diffMins < 60) {
+              timeStr = `${diffMins}m ago`;
+            } else if (diffHours < 24) {
+              timeStr = `${diffHours}h ago`;
+            } else {
+              timeStr = `${diffDays}d ago`;
+            }
+
+            return {
+              id: nft.contract_address,
+              collection: collectionName,
+              tokenId: `#${nft.token_id}`,
+              image: nft.image || DEFAULT_FALLBACK,
+              time: timeStr,
+              type: 'transfer' as const,
+            };
+          });
+
+        setRecentSales(sales);
+      } catch (error) {
+        if (import.meta.env.DEV) {
+          // eslint-disable-next-line no-console
+          console.error('Failed to load recent NFTs:', error);
+        }
+        setRecentSales([]);
+      }
     };
 
-    loadContractData();
+    loadRecentNFTs();
   }, []);
-
-  // Banner slides with project data
-  const bannerSlides = [
-    {
-      image: cover1,
-      color: '#00ff88',
-      project: {
-        name: 'Graveyard Guardians',
-        creator: 'The Graveyard',
-        floorPrice: 1.2,
-        items: 8888,
-        totalVolume: 5600,
-        listedPercent: 18,
-      }
-    },
-    {
-      image: cover2,
-      color: '#00ff88',
-      project: {
-        name: 'HODL Golf Club',
-        creator: 'Diamond Hands',
-        floorPrice: 2.5,
-        items: 5000,
-        totalVolume: 8900,
-        listedPercent: 12,
-      }
-    },
-    {
-      image: cover3,
-      color: '#00ff88',
-      project: {
-        name: 'Parallel Alpha',
-        creator: 'Parallel',
-        floorPrice: 0.0001,
-        items: 6855623,
-        totalVolume: 78000,
-        listedPercent: 50,
-      }
-    },
-    {
-      image: cover4,
-      color: '#00ff88',
-      project: {
-        name: 'Reaper Ducks',
-        creator: 'The Graveyard',
-        floorPrice: 0.85,
-        items: 10000,
-        totalVolume: 2340,
-        listedPercent: 15,
-      }
-    },
-    {
-      image: cover5,
-      color: '#00ff88',
-      project: {
-        name: 'Crypt Dragons',
-        creator: 'HODL.wiki',
-        floorPrice: 22.7,
-        items: 5000,
-        totalVolume: 445,
-        listedPercent: 2.2,
-      }
-    },
-  ];
 
   // Auto-advance carousel
   useEffect(() => {
@@ -352,14 +263,18 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
     return () => clearInterval(timer);
   }, [bannerSlides.length]);
 
-  const handleSort = (field: 'volume' | 'floor' | 'change') => {
-    setSortBy(field);
-    const sorted = [...sortedCollections].sort((a, b) => {
-      if (field === 'volume') return b.volume24h - a.volume24h;
-      if (field === 'floor') return b.floorPrice - a.floorPrice;
+  // 정렬된 컬렉션 (allCollections 기반)
+  const sortedCollections = useMemo(() => {
+    const sorted = [...allCollections].sort((a, b) => {
+      if (sortBy === 'volume') return b.volume24h - a.volume24h;
+      if (sortBy === 'floor') return b.floorPrice - a.floorPrice;
       return b.change24h - a.change24h;
     });
-    setSortedCollections(sorted);
+    return sorted;
+  }, [allCollections, sortBy]);
+  
+  const handleSort = (field: 'volume' | 'floor' | 'change') => {
+    setSortBy(field);
   };
 
   const toggleFavorite = (id: string) => {
@@ -378,65 +293,124 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
       <div className="relative h-[300px] md:h-[460px] overflow-hidden bg-[#0f0f0f]">
         {/* Carousel Images */}
         <div className="absolute inset-0">
-          {bannerSlides.map((slide, index) => (
-            <img
-              key={index}
-              src={slide.image}
-              alt={slide.project.name}
-              className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-500 ${index === currentSlide ? 'opacity-100' : 'opacity-0'
-                }`}
-              onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
-            />
-          ))}
+          {bannerSlides.map((slide, index) => {
+            const projectData = bannerProjectData[index];
+            const altText = projectData?.name || `Banner slide ${index + 1}`;
+            const isClickable = slide.contractAddress && slide.contractAddress.startsWith('0x') && slide.contractAddress.length === 42;
+            const isActive = index === currentSlide;
+            
+            return (
+              <div
+                key={index}
+                className={`absolute inset-0 transition-opacity duration-500 ${isActive ? 'opacity-100' : 'opacity-0'
+                  } ${isClickable && isActive ? 'cursor-pointer' : ''}`}
+                onClick={() => {
+                  if (isClickable && isActive && slide.contractAddress) {
+                    onNavigateToProject(slide.contractAddress);
+                  }
+                }}
+              >
+                <img
+                  src={slide.image}
+                  alt={altText}
+                  className="w-full h-full object-cover pointer-events-none"
+                  onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
+                />
+              </div>
+            );
+          })}
         </div>
 
 
         {/* Project Info Overlay - Bottom Left */}
-        <div className="absolute bottom-0 left-0 right-0 p-4 md:p-8">
+        <div className="absolute bottom-0 left-0 right-0 p-4 md:p-8 pointer-events-none">
           <div className="container mx-auto">
-            {bannerSlides.map((slide, index) => (
-              <div
-                key={index}
-                className={`transition-opacity duration-500 ${index === currentSlide ? 'opacity-100' : 'opacity-0 absolute'
-                  }`}
-              >
-                <div className="max-w-xl">
-                  <h2 className="text-2xl md:text-4xl mb-2 flex items-center gap-2" style={{ fontFamily: 'serif' }}>
-                    {slide.project.name}
-                    <BadgeCheck className="w-4 h-4 md:w-6 md:h-6 text-[#00ff88]" />
-                  </h2>
-                  <p className="text-xs md:text-sm text-gray-400 mb-3 md:mb-4 flex items-center gap-1">
-                    By {slide.project.creator}
-                    <BadgeCheck className="w-2 h-2 md:w-3 md:h-3 text-[#00ff88]" />
-                  </p>
+            {bannerSlides.map((slide, index) => {
+              const projectData = bannerProjectData[index];
+              
+              // 프로젝트 데이터가 있고 (name이 있거나 통계 정보가 있으면) 오버레이 표시
+              const hasData = projectData && (
+                projectData.name || 
+                (projectData.floorPrice !== undefined && projectData.floorPrice > 0) || 
+                (projectData.items !== undefined && projectData.items > 0) || 
+                (projectData.totalVolume !== undefined && projectData.totalVolume > 0) || 
+                (projectData.listedPercent !== undefined && projectData.listedPercent > 0)
+              );
+              
+              const isActive = index === currentSlide;
+              const isClickable = slide.contractAddress && slide.contractAddress.startsWith('0x') && slide.contractAddress.length === 42;
+              
+              // 데이터가 없으면 오버레이를 표시하지 않음
+              if (!hasData) {
+                return null;
+              }
+              
+              return (
+                <div
+                  key={index}
+                  className={`transition-opacity duration-500 ${isActive ? 'opacity-100' : 'opacity-0 absolute'
+                    } pointer-events-none`}
+                >
+                  <div className="max-w-xl">
+                    {projectData.name && (
+                      <>
+                        <h2 className="text-2xl md:text-4xl mb-2 flex items-center gap-2" style={{ fontFamily: 'serif' }}>
+                          {projectData.name}
+                          <BadgeCheck className="w-4 h-4 md:w-6 md:h-6 text-[#00ff88]" />
+                        </h2>
+                        {projectData.creator && (
+                          <p className="text-xs md:text-sm text-gray-400 mb-3 md:mb-4 flex items-center gap-1">
+                            By {projectData.creator}
+                            <BadgeCheck className="w-2 h-2 md:w-3 md:h-3 text-[#00ff88]" />
+                          </p>
+                        )}
+                      </>
+                    )}
 
-                  {/* Stats Grid */}
-                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-6 bg-black/60 backdrop-blur-sm rounded-lg border border-[#1a1a1a] p-3 md:p-4">
-                    <div>
-                      <div className="text-gray-500 uppercase mb-1">Floor Price</div>
-                      <div className="text-[#00ff88]">
-                        {slide.project.floorPrice < 0.01
-                          ? `< ${slide.project.floorPrice.toFixed(4)} POOP`
-                          : `${slide.project.floorPrice.toFixed(2)} POOP`
-                        }
+                    {/* Stats Grid - 의미 있는 데이터가 있을 때만 표시 (0보다 큰 값) */}
+                    {((projectData.floorPrice !== undefined && projectData.floorPrice > 0) || 
+                      (projectData.items !== undefined && projectData.items > 0) || 
+                      (projectData.totalVolume !== undefined && projectData.totalVolume > 0) || 
+                      (projectData.listedPercent !== undefined && projectData.listedPercent > 0)) && (
+                      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 md:gap-6 bg-black/60 backdrop-blur-sm rounded-lg border border-[#1a1a1a] p-3 md:p-4">
+                        {projectData.floorPrice !== undefined && projectData.floorPrice > 0 && (
+                          <div>
+                            <div className="text-gray-500 uppercase mb-1">Floor Price</div>
+                            <div className="text-[#00ff88]">
+                              {projectData.floorPrice < 0.01
+                                ? `< ${projectData.floorPrice.toFixed(4)} POOP`
+                                : `${projectData.floorPrice.toFixed(2)} POOP`
+                              }
+                            </div>
+                          </div>
+                        )}
+                        {projectData.items !== undefined && projectData.items > 0 && (
+                          <div>
+                            <div className="text-gray-500 uppercase mb-1">Items</div>
+                            <div>{projectData.items.toLocaleString()}</div>
+                          </div>
+                        )}
+                        {projectData.totalVolume !== undefined && projectData.totalVolume > 0 && (
+                          <div>
+                            <div className="text-gray-500 uppercase mb-1">Total Volume</div>
+                            <div>{projectData.totalVolume >= 1000 
+                              ? `${(projectData.totalVolume / 1000).toFixed(0)}K POOP`
+                              : `${projectData.totalVolume.toLocaleString()} POOP`
+                            }</div>
+                          </div>
+                        )}
+                        {projectData.listedPercent !== undefined && projectData.listedPercent > 0 && (
+                          <div>
+                            <div className="text-gray-500 uppercase mb-1">Listed</div>
+                            <div>{projectData.listedPercent.toFixed(1)}%</div>
+                          </div>
+                        )}
                       </div>
-                    </div>
-                    <div>
-                      <div className="text-gray-500 uppercase mb-1">Items</div>
-                      <div>{slide.project.items.toLocaleString()}</div>
-                    </div>
-                    <div>
-                      <div className="text-gray-500 uppercase mb-1">Total Volume</div>
-                      <div>{slide.project.totalVolume.toLocaleString()}K POOP</div>
-                    </div>
-                    <div>
-                      <div className="text-gray-500 uppercase mb-1">Listed</div>
-                      <div>{slide.project.listedPercent}%</div>
-                    </div>
+                    )}
                   </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       </div>
@@ -485,11 +459,10 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
               className="w-full bg-[#0f0f0f] border border-[#1a1a1a] rounded-lg p-4 hover:border-[#00ff88] transition-colors"
             >
               <div className="flex gap-3">
-                <img
+                <NFTImage
                   src={project.image}
                   alt={project.name}
                   className="w-16 h-16 rounded-lg object-cover border border-[#2a2a2a]"
-                  onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                 />
                 <div className="flex-1 text-left">
                   <div className="hover:text-[#00ff88] transition-colors mb-1">
@@ -527,7 +500,7 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
               >
                 {/* Project Image */}
                 <div className="w-20 flex items-center">
-                  <img
+                  <NFTImage
                     src={project.image}
                     alt={project.name}
                     className="w-16 h-16 rounded-lg object-cover border border-[#2a2a2a]"
@@ -580,11 +553,10 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
                 className="w-full bg-[#0f0f0f] border border-[#1a1a1a] rounded-lg p-4 hover:border-[#00ff88] transition-colors"
               >
                 <div className="flex gap-3">
-                  <img
+                  <NFTImage
                     src={collection.image}
                     alt={collection.name}
                     className="w-16 h-16 rounded-lg object-cover"
-                    onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                   />
                   <div className="flex-1 text-left">
                     <div className="flex items-center gap-2 mb-1">
@@ -672,11 +644,10 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
                     onClick={() => onNavigateToProject(collection.id)}
                     className="flex items-center gap-3 text-left"
                   >
-                    <img
+                    <NFTImage
                       src={collection.image}
                       alt={collection.name}
                       className="w-12 h-12 rounded-lg object-cover"
-                      onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                     />
                     <div>
                       <div className="hover:text-[#00ff88] transition-colors flex items-center gap-1.5">
@@ -733,10 +704,12 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
 
                   <div className="w-28 flex items-center">
                     <div className="text-sm text-gray-400">
-                      {collection.dormantDays === 0 ? (
-                        <span className="text-[#00ff88]">Fucking alive!!</span>
-                      ) : (
+                      {collection.hasActivity24h ? (
+                        <span className="text-[#00ff88]">Active</span>
+                      ) : collection.dormantDays > 0 ? (
                         <span>{collection.dormantDays}d ago</span>
+                      ) : (
+                        <span>-</span>
                       )}
                     </div>
                   </div>
@@ -765,16 +738,15 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
                 {recentSales.map((sale, index) => (
                   <button
                     key={index}
-                    onClick={() => onNavigateToNFT ? onNavigateToNFT(sale.id, sale.tokenId) : onNavigateToProject(sale.id)}
+                    onClick={() => onNavigateToNFT ? onNavigateToNFT(sale.id, sale.tokenId, undefined) : onNavigateToProject(sale.id)}
                     className="w-full px-3 md:px-6 py-3 md:py-4 hover:bg-[#1a1a1a] transition-colors"
                   >
                     <div className="flex items-center gap-3 md:gap-4">
                       {/* NFT Image */}
-                      <img
+                      <NFTImage
                         src={sale.image}
                         alt={`${sale.collection} ${sale.tokenId}`}
                         className="w-12 h-12 md:w-16 md:h-16 rounded-lg object-cover border border-[#2a2a2a]"
-                        onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                       />
 
                       {/* Info Section */}
@@ -785,11 +757,13 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
                           </span>
                           <span className="text-gray-500 text-xs md:text-sm whitespace-nowrap">{sale.tokenId}</span>
                         </div>
-                        <div className="hidden md:flex items-center gap-3 text-xs text-gray-500">
-                          <span>From <span className="text-gray-400">{sale.from}</span></span>
-                          <span>→</span>
-                          <span>To <span className="text-gray-400">{sale.to}</span></span>
-                        </div>
+                        {sale.from && sale.to && (
+                          <div className="hidden md:flex items-center gap-3 text-xs text-gray-500">
+                            <span>From <span className="text-gray-400">{sale.from}</span></span>
+                            <span>→</span>
+                            <span>To <span className="text-gray-400">{sale.to}</span></span>
+                          </div>
+                        )}
                         <div className="md:hidden text-xs text-gray-500">
                           {sale.time}
                         </div>
@@ -797,9 +771,15 @@ export function MainPage({ onNavigateToProject, onNavigateToWiki, onNavigateToWi
 
                       {/* Price and Time */}
                       <div className="text-right">
-                        <div className="text-[#00ff88] mb-1 text-sm md:text-base">
-                          {sale.price} POOP
-                        </div>
+                        {sale.price !== undefined ? (
+                          <div className="text-[#00ff88] mb-1 text-sm md:text-base">
+                            {sale.price} POOP
+                          </div>
+                        ) : (
+                          <div className="text-gray-500 mb-1 text-xs md:text-sm">
+                            Updated
+                          </div>
+                        )}
                         <div className="hidden md:block text-xs text-gray-500">
                           {sale.time}
                         </div>

@@ -5,9 +5,10 @@ import techDuckImage from '../../imports/tech-duck.png';
 import golfDuck2Image from '../../imports/golf-duck-2.png';
 import logoImage from '../../imports/logo.png';
 import { DEFAULT_FALLBACK } from '../utils/imagePlaceholder';
+import { NFTImage } from './common/NFTImage';
 
 interface MyPageProps {
-  onNavigateToNFT: (projectId: string, tokenId: string) => void;
+  onNavigateToNFT: (projectId: string, tokenId: string, blockchain?: 'ethereum' | 'kaia' | 'terra' | 'zora') => void;
   onNavigateToProject: (projectId: string) => void;
 }
 
@@ -305,15 +306,14 @@ export function MyPage({ onNavigateToNFT, onNavigateToProject }: MyPageProps) {
                 viewMode === 'grid' ? (
                   <div
                     key={nft.id}
-                    onClick={() => onNavigateToNFT(nft.projectId, nft.tokenId)}
+                    onClick={() => onNavigateToNFT(nft.projectId, nft.tokenId, undefined)}
                     className="bg-[#0f0f0f] border border-[#1a1a1a] rounded-lg overflow-hidden hover:border-[#00ff88] transition-colors cursor-pointer"
                   >
                     <div className="aspect-square relative">
-                      <img
+                      <NFTImage
                         src={nft.image}
                         alt={nft.name}
                         className="w-full h-full object-cover"
-                        onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                       />
                       {nft.listed && (
                         <div className="absolute top-2 right-2 px-2 py-1 bg-[#00ff88] text-black text-[10px] md:text-xs rounded flex items-center gap-1">
@@ -354,16 +354,15 @@ export function MyPage({ onNavigateToNFT, onNavigateToProject }: MyPageProps) {
                 ) : (
                   <div
                     key={nft.id}
-                    onClick={() => onNavigateToNFT(nft.projectId, nft.tokenId)}
+                    onClick={() => onNavigateToNFT(nft.projectId, nft.tokenId, undefined)}
                     className="bg-[#0f0f0f] border border-[#1a1a1a] rounded-lg hover:border-[#00ff88] transition-colors cursor-pointer p-3 md:p-4"
                   >
                     <div className="flex gap-3 md:gap-4">
                       <div className="relative w-16 h-16 md:w-20 md:h-20">
-                        <img
+                        <NFTImage
                           src={nft.image}
                           alt={nft.name}
                           className="w-full h-full object-cover rounded-lg"
-                          onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                         />
                         {nft.listed && (
                           <div className="absolute top-1 right-1 px-1.5 py-0.5 bg-[#00ff88] text-black text-[8px] md:text-[10px] rounded flex items-center gap-0.5">
@@ -447,11 +446,10 @@ export function MyPage({ onNavigateToNFT, onNavigateToProject }: MyPageProps) {
                     className="bg-[#0f0f0f] border border-[#1a1a1a] rounded-lg p-3 md:p-4 hover:border-[#00ff88] transition-colors cursor-pointer"
                   >
                     <div className="flex items-center gap-3 md:gap-4">
-                      <img
+                      <NFTImage
                         src={collection.image}
                         alt={collection.name}
                         className="w-12 h-12 md:w-16 md:h-16 rounded-lg border border-[#2a2a2a] flex-shrink-0"
-                        onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                       />
 
                       <div className="flex-1 min-w-0">
@@ -487,15 +485,14 @@ export function MyPage({ onNavigateToNFT, onNavigateToProject }: MyPageProps) {
                 {mockWatchedNFTs.map(nft => (
                   <div
                     key={nft.id}
-                    onClick={() => onNavigateToNFT(nft.projectId, nft.tokenId)}
+                    onClick={() => onNavigateToNFT(nft.projectId, nft.tokenId, undefined)}
                     className="bg-[#0f0f0f] border border-[#1a1a1a] rounded-lg overflow-hidden hover:border-[#00ff88] transition-colors cursor-pointer"
                   >
                     <div className="aspect-square relative">
-                      <img
+                      <NFTImage
                         src={nft.image}
                         alt={nft.name}
                         className="w-full h-full object-cover"
-                        onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                       />
                       <div className="absolute top-2 right-2">
                         <Star className="w-4 h-4 md:w-5 md:h-5 text-[#00ff88] fill-[#00ff88]" />

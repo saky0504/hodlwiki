@@ -86,7 +86,10 @@ export function useNFTData({
             return;
           }
         } catch (e) {
-          console.warn('Supabase load failed, trying contract:', e);
+          if (import.meta.env.DEV) {
+            // eslint-disable-next-line no-console
+            console.warn('Supabase load failed, trying contract:', e);
+          }
         }
       }
 

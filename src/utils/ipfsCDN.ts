@@ -8,14 +8,11 @@
  * - 이미지 검증
  */
 
-// IPFS 게이트웨이 목록 (성능 순서로 정렬)
+// IPFS 게이트웨이 목록 (성능 순서로 정렬, CORS 지원 확인)
+// gateway.ipfs.io, ipfs.io, gateway.pinata.cloud (429 에러), cloudflare-ipfs.com (DNS 에러) 제거
 const IPFS_GATEWAYS = [
-  'https://gateway.pinata.cloud/ipfs/',     // 1. Pinata (가장 안정적, 빠름)
-  'https://cloudflare-ipfs.com/ipfs/',      // 2. Cloudflare (빠름, CDN)
-  'https://4everland.io/ipfs/',             // 3. 4EVERLAND (Web3 전용)
-  'https://dweb.link/ipfs/',                // 4. Protocol Labs dweb.link
-  'https://ipfs.io/ipfs/',                  // 5. IPFS 공식 (느림, fallback)
-  'https://gateway.ipfs.io/ipfs/',          // 6. IPFS Gateway (대체)
+  'https://dweb.link/ipfs/',                // 1. Protocol Labs dweb.link (CORS 지원)
+  'https://4everland.io/ipfs/',             // 2. 4EVERLAND (CORS 지원)
 ] as const;
 
 // 메모리 캐시 (브라우저 세션 동안 유지)
@@ -82,8 +79,43 @@ export function extractIPFSHash(url: string): string | null {
   return null;
 }
 
-// 이미지 로드 검증
+// 이미지 로드 검증 (최적화: HEAD 요청 먼저 시도, 실패 시 이미지 로드)
 async function verifyImageLoads(url: string, timeout: number = 8000): Promise<boolean> {
+  // HEAD 요청으로 빠르게 확인 (가벼운 검증)
+  if (url.startsWith('http://') || url.startsWith('https://')) {
+    try {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), Math.min(timeout, 3000)); // HEAD는 3초로 제한
+      
+      // CORS/429 에러를 조용히 처리
+      let response: Response | null = null;
+      try {
+        response = await fetch(url, {
+          method: 'HEAD',
+          signal: controller.signal,
+          mode: 'cors',
+          credentials: 'omit',
+        });
+      } catch (e) {
+        // 모든 에러 조용히 처리
+        response = null;
+      }
+      
+      clearTimeout(timeoutId);
+      
+      // Content-Type이 이미지인지 확인
+      if (response && response.ok) {
+        const contentType = response.headers.get('content-type');
+        if (contentType && contentType.startsWith('image/')) {
+          return true;
+        }
+      }
+    } catch {
+      // HEAD 실패 시 이미지 로드로 fallback
+    }
+  }
+  
+  // HEAD 실패 또는 HEAD를 사용할 수 없는 경우 이미지 로드로 검증
   return new Promise((resolve) => {
     const img = new Image();
     let resolved = false;
@@ -120,9 +152,12 @@ async function verifyImageLoads(url: string, timeout: number = 8000): Promise<bo
       resolve(false);
     };
     
-    // CORS 설정
+    // CORS 설정 - IPFS 게이트웨이만 crossOrigin 설정 (CORS 지원)
     if (url.startsWith('http://') || url.startsWith('https://')) {
-      img.crossOrigin = 'anonymous';
+      const isIPFSGateway = IPFS_GATEWAYS.some(gateway => url.startsWith(gateway));
+      if (isIPFSGateway) {
+        img.crossOrigin = 'anonymous';
+      }
     }
     
     img.src = url;
@@ -187,55 +222,80 @@ export async function getIPFSImageUrl(ipfsUrl: string, options?: {
   timeout?: number;
   useCache?: boolean;
 }): Promise<string | null> {
-  const { timeout = 8000, useCache = true } = options || {};
+  const { timeout = 3000, useCache = true } = options || {}; // 타임아웃 3초로 단축
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const isDev = typeof window !== 'undefined' && typeof (import.meta as any) !== 'undefined' && !!(import.meta as any).env?.DEV;
   
   // IPFS 해시 추출
   const hash = extractIPFSHash(ipfsUrl);
+  
   if (!hash) {
     // IPFS URL이 아니면 그대로 반환 (HTTP/HTTPS URL인 경우)
     if (ipfsUrl.startsWith('http://') || ipfsUrl.startsWith('https://') || ipfsUrl.startsWith('data:')) {
-      const loads = await verifyImageLoads(ipfsUrl, timeout);
-      return loads ? ipfsUrl : null;
+      try {
+        const loads = await verifyImageLoads(ipfsUrl, timeout);
+        return loads ? ipfsUrl : null;
+      } catch {
+        // 에러 발생 시 조용히 null 반환
+        return null;
+      }
     }
+    // 로컬 파일 경로나 일반 HTTP URL은 조용히 무시 (에러 로그 제거)
     return null;
   }
   
-  // 캐시 확인
+  // 캐시 확인 (검증 없이 바로 반환 - 성능 최적화)
   if (useCache) {
     const cached = getCachedImage(hash);
     if (cached) {
-      // 캐시된 URL이 여전히 유효한지 확인
-      const stillValid = await verifyImageLoads(cached, 3000);
-      if (stillValid) {
-        return cached;
-      }
-      // 캐시 무효화
-      imageCache.delete(hash);
+      // 캐시된 URL을 바로 반환 (검증은 브라우저의 onError로 처리)
+      // 검증을 제거하여 성능 향상 - NFTImage 컴포넌트의 onError가 처리
+      return cached;
     }
   }
   
   // 최적화된 게이트웨이 순서로 시도
   const gateways = getOptimizedGatewayOrder();
   
-  // 병렬로 시도 (더 빠름)
-  const promises = gateways.map(async (gateway) => {
+  // 빠른 HEAD 요청으로 먼저 확인 (이미지 로드보다 빠름)
+  const quickCheckPromises = gateways.slice(0, 3).map(async (gateway) => {
     const url = `${gateway}${hash}`;
     const startTime = Date.now();
     
     try {
-      const loads = await verifyImageLoads(url, timeout);
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), 2000); // 2초로 단축
+      
+      // CORS/429 에러를 조용히 처리
+      let response: Response | null = null;
+      try {
+        response = await fetch(url, {
+          method: 'HEAD',
+          signal: controller.signal,
+          mode: 'cors',
+          credentials: 'omit',
+        });
+      } catch (e) {
+        // 모든 에러 조용히 처리
+        response = null;
+      }
+      
+      clearTimeout(timeoutId);
       const responseTime = Date.now() - startTime;
       
-      updateGatewayStats(gateway, loads, responseTime);
-      
-      if (loads) {
-        // 캐시에 저장
-        if (useCache) {
-          setCachedImage(hash, url);
+      if (response && response.ok) {
+        const contentType = response.headers.get('content-type');
+        if (contentType && contentType.startsWith('image/')) {
+          updateGatewayStats(gateway, true, responseTime);
+          if (useCache) {
+            setCachedImage(hash, url);
+          }
+          return url;
         }
-        return url;
       }
+      updateGatewayStats(gateway, false, responseTime);
     } catch (e) {
+      // 모든 에러 조용히 처리 (CORS, 500, 네트워크 에러 등)
       const responseTime = Date.now() - startTime;
       updateGatewayStats(gateway, false, responseTime);
     }
@@ -243,15 +303,20 @@ export async function getIPFSImageUrl(ipfsUrl: string, options?: {
     return null;
   });
   
-  // 첫 번째 성공한 결과 반환
-  const results = await Promise.allSettled(promises);
-  for (const result of results) {
+  // 빠른 HEAD 요청 결과 확인
+  const quickResults = await Promise.allSettled(quickCheckPromises);
+  for (const result of quickResults) {
     if (result.status === 'fulfilled' && result.value) {
       return result.value;
     }
   }
   
-  return null;
+  // HEAD 실패 시 첫 번째 게이트웨이 URL 반환 (브라우저가 직접 로드 시도)
+  const fallbackUrl = `${gateways[0]}${hash}`;
+  if (useCache) {
+    setCachedImage(hash, fallbackUrl);
+  }
+  return fallbackUrl;
 }
 
 // IPFS 메타데이터 가져오기
@@ -259,9 +324,12 @@ export async function getIPFSMetadata(ipfsUrl: string, options?: {
   timeout?: number;
   useCache?: boolean;
 }): Promise<any | null> {
-  const { timeout = 10000, useCache = true } = options || {};
+  const { timeout = 20000, useCache = true } = options || {}; // 타임아웃 20초로 증가
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const isDev = typeof window !== 'undefined' && typeof (import.meta as any) !== 'undefined' && !!(import.meta as any).env?.DEV;
   
   const hash = extractIPFSHash(ipfsUrl);
+  
   if (!hash) {
     // IPFS URL이 아니면 HTTP로 직접 가져오기
     if (ipfsUrl.startsWith('http://') || ipfsUrl.startsWith('https://')) {
@@ -269,14 +337,23 @@ export async function getIPFSMetadata(ipfsUrl: string, options?: {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), timeout);
         
-        const response = await fetch(ipfsUrl, {
-          signal: controller.signal,
-          headers: { 'Accept': 'application/json' },
-          mode: 'cors',
-          credentials: 'omit',
-        });
+        let response: Response | null = null;
+        try {
+          response = await fetch(ipfsUrl, {
+            signal: controller.signal,
+            headers: { 'Accept': 'application/json' },
+            mode: 'cors',
+            credentials: 'omit',
+          });
+          clearTimeout(timeoutId);
+        } catch (e) {
+          clearTimeout(timeoutId);
+          return null;
+        }
         
-        clearTimeout(timeoutId);
+        if (!response || !response.ok) {
+          return null;
+        }
         
         if (response.ok) {
           return await response.json();
@@ -299,7 +376,8 @@ export async function getIPFSMetadata(ipfsUrl: string, options?: {
   // 게이트웨이에서 메타데이터 가져오기
   const gateways = getOptimizedGatewayOrder();
   
-  for (const gateway of gateways) {
+  for (let i = 0; i < gateways.length; i++) {
+    const gateway = gateways[i];
     const url = `${gateway}${hash}`;
     const startTime = Date.now();
     
@@ -307,20 +385,63 @@ export async function getIPFSMetadata(ipfsUrl: string, options?: {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), timeout);
       
-      const response = await fetch(url, {
-        signal: controller.signal,
-        headers: { 'Accept': 'application/json' },
-        mode: 'cors',
-        credentials: 'omit',
-      });
+      let response: Response | null = null;
+      try {
+        // CORS 문제 해결: no-cors 모드도 시도
+        response = await fetch(url, {
+          signal: controller.signal,
+          headers: { 
+            'Accept': 'application/json, text/plain, */*',
+          },
+          mode: 'cors',
+          credentials: 'omit',
+          cache: 'no-cache',
+        });
+        clearTimeout(timeoutId);
+      } catch (e: any) {
+        clearTimeout(timeoutId);
+        const responseTime = Date.now() - startTime;
+        // CORS 에러인 경우 no-cors로 재시도
+        if (e?.message?.includes('CORS') || e?.name === 'TypeError') {
+          try {
+            await fetch(url, {
+              signal: controller.signal,
+              mode: 'no-cors',
+              cache: 'no-cache',
+            });
+          } catch (noCorsError) {
+            // Silent fail
+          }
+        }
+        updateGatewayStats(gateway, false, responseTime);
+        continue;
+      }
       
-      clearTimeout(timeoutId);
       const responseTime = Date.now() - startTime;
       
+      if (!response || !response.ok) {
+        updateGatewayStats(gateway, false, responseTime);
+        continue;
+      }
+      
       if (response.ok) {
-        const contentType = response.headers.get('content-type') || '';
-        if (contentType.includes('application/json')) {
-          const data = await response.json();
+        // JSON 또는 텍스트 모두 시도
+        try {
+          const text = await response.text();
+          
+          let data: any;
+          try {
+            data = JSON.parse(text);
+          } catch (parseError) {
+            // JSON 파싱 실패 시 텍스트로 처리
+            // 텍스트가 IPFS 해시인 경우도 있음
+            if (text.trim().startsWith('{') || text.trim().startsWith('[')) {
+              // 다시 시도
+              data = JSON.parse(text.trim());
+            } else {
+              throw parseError;
+            }
+          }
           
           updateGatewayStats(gateway, true, responseTime);
           
@@ -330,17 +451,27 @@ export async function getIPFSMetadata(ipfsUrl: string, options?: {
           }
           
           return data;
+        } catch (parseError: any) {
+          if (isDev) {
+            // eslint-disable-next-line no-console
+            console.error(`[getIPFSMetadata] Failed to parse response from ${gateway}:`, parseError?.message || parseError);
+          }
+          continue;
         }
       }
       
       updateGatewayStats(gateway, false, responseTime);
-    } catch (e) {
+    } catch (e: any) {
       const responseTime = Date.now() - startTime;
       updateGatewayStats(gateway, false, responseTime);
       continue;
     }
   }
   
+  if (isDev) {
+    // eslint-disable-next-line no-console
+    console.error(`[getIPFSMetadata] ❌ All gateways failed for hash: ${hash}`);
+  }
   return null;
 }
 

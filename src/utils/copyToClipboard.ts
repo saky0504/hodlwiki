@@ -34,7 +34,10 @@ export async function copyToClipboard(text: string): Promise<boolean> {
       return false;
     }
   } catch (err) {
-    console.error('Failed to copy text:', err);
+    if (import.meta.env.DEV) {
+      // eslint-disable-next-line no-console
+      console.error('Failed to copy text:', err);
+    }
     return false;
   }
 }
@@ -63,4 +66,5 @@ export function createCopyHandler(
     }
   };
 }
+
 

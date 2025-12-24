@@ -13,7 +13,7 @@ type Page = 'graveyard' | 'project' | 'nft-detail' | 'mausoleum' | 'wiki' | 'wik
 export default function App() {
   const [currentPage, setCurrentPage] = useState<Page>('graveyard');
   const [selectedProject, setSelectedProject] = useState<string | null>(null);
-  const [selectedNFT, setSelectedNFT] = useState<{ projectId: string; tokenId: string } | null>(null);
+  const [selectedNFT, setSelectedNFT] = useState<{ projectId: string; tokenId: string; blockchain?: 'ethereum' | 'kaia' | 'terra' | 'zora' } | null>(null);
   const [selectedChain, setSelectedChain] = useState('kaia');
   const [selectedWiki, setSelectedWiki] = useState<string | null>(null);
   const [previousPage, setPreviousPage] = useState<Page | null>(null);
@@ -168,10 +168,10 @@ export default function App() {
     window.history.pushState({ page: 'collections' }, '', '#collections');
   };
 
-  const navigateToNFT = (projectId: string, tokenId: string) => {
-    setSelectedNFT({ projectId, tokenId });
+  const navigateToNFT = (projectId: string, tokenId: string, blockchain?: 'ethereum' | 'kaia' | 'terra' | 'zora') => {
+    setSelectedNFT({ projectId, tokenId, blockchain });
     setCurrentPage('nft-detail');
-    window.history.pushState({ page: 'nft-detail', selectedNFT: { projectId, tokenId } }, '', `#nft/${projectId}/${tokenId}`);
+    window.history.pushState({ page: 'nft-detail', selectedNFT: { projectId, tokenId, blockchain } }, '', `#nft/${projectId}/${tokenId}`);
   };
 
   const navigateToPage = (page: Page) => {
@@ -229,6 +229,7 @@ export default function App() {
         <NFTDetailPage
           projectId={selectedNFT.projectId}
           tokenId={selectedNFT.tokenId}
+          blockchain={selectedNFT.blockchain}
           onNavigateToProject={navigateToProject}
         />
       )}

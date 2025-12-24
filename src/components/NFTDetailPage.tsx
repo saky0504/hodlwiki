@@ -1,31 +1,25 @@
 import { ArrowLeft, TrendingUp, ExternalLink, Copy, Clock, User } from 'lucide-react';
 import { useState, useEffect } from 'react';
-import { fetchContractData, fetchNFTMetadata, fetchImageFromIPFSGateways } from '../utils/contractUtils';
-import { ethers, type EventLog } from 'ethers';
+import { fetchContractData, fetchNFTMetadata, fetchNFTOwner, fetchNFTTransactionHistory, type Transaction } from '../utils/contractUtils';
 import logoImage from '../../imports/logo.png';
 import reaperDuckImage from '../../imports/reaper-duck.png';
 import { createCopyHandler } from '../utils/copyToClipboard';
 import { DEFAULT_FALLBACK } from '../utils/imagePlaceholder';
+import { NFTImage } from './common/NFTImage';
+import { getIPFSImageUrl } from '../utils/ipfsCDN';
 
 interface NFTDetailPageProps {
   projectId: string;
   tokenId: string;
+  blockchain?: 'ethereum' | 'kaia' | 'terra' | 'zora';
   onNavigateToProject: (projectId: string) => void;
-}
-
-interface Transaction {
-  type: 'sale' | 'transfer' | 'mint';
-  from: string;
-  to: string;
-  price?: number;
-  time: string;
-  txHash: string;
 }
 
 interface NFTData {
   name: string;
   collection: string;
   image: string;
+  description?: string;
   currentPrice: number;
   lastSale: number;
   topBid: number;
@@ -37,7 +31,7 @@ interface NFTData {
   traits: { category: string; value: string; rarity: number }[];
 }
 
-const initialNFTData: NFTData = {
+const getInitialNFTData = (blockchain?: 'ethereum' | 'kaia' | 'terra' | 'zora'): NFTData => ({
   name: 'Loading...',
   collection: 'Loading...',
   image: DEFAULT_FALLBACK,
@@ -47,15 +41,15 @@ const initialNFTData: NFTData = {
   owner: 'Loading...',
   tokenId: '',
   contractAddress: '',
-  tokenStandard: 'ERC-721',
-  blockchain: 'Kaia',
+  tokenStandard: 'Loading...', // 하드코딩 제거, 실제 타입 감지 후 표시
+  blockchain: blockchain ? blockchain.charAt(0).toUpperCase() + blockchain.slice(1) : 'Loading...',
   traits: [],
-};
+});
 
-export function NFTDetailPage({ projectId, tokenId, onNavigateToProject }: NFTDetailPageProps) {
+export function NFTDetailPage({ projectId, tokenId, blockchain: propBlockchain, onNavigateToProject }: NFTDetailPageProps) {
   const [offerAmount, setOfferAmount] = useState('');
   const [showOfferModal, setShowOfferModal] = useState(false);
-  const [nftData, setNftData] = useState<NFTData>(initialNFTData);
+  const [nftData, setNftData] = useState<NFTData>(getInitialNFTData(propBlockchain));
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
 
@@ -63,42 +57,72 @@ export function NFTDetailPage({ projectId, tokenId, onNavigateToProject }: NFTDe
     const loadNFTData = async () => {
       setLoading(true);
       try {
-        // Determine blockchain (default to Kaia for now, or infer from ID)
-        const blockchain = 'kaia'; // You might want to pass this as a prop or determine it
-
-        // Fetch NFT Metadata
-        const metadata = await fetchNFTMetadata(projectId, tokenId, blockchain);
-
-        // Fetch Contract Data for collection name
-        const contractData = await fetchContractData(projectId, blockchain);
-
-        // Fetch owner address from contract
-        let ownerAddress = 'Loading...';
-        try {
-          const ERC721_ABI = [
-            'function ownerOf(uint256 tokenId) view returns (address)',
-          ];
-          let rpcUrl = 'https://eth.llamarpc.com';
-          if (blockchain === 'kaia') {
-            rpcUrl = 'https://public-en.node.kaia.io';
-          } else if (blockchain === 'zora') {
-            rpcUrl = 'https://rpc.zora.energy';
+        // Determine blockchain: use prop, or check projectConfig, Supabase, or infer
+        let blockchain: 'ethereum' | 'kaia' | 'terra' | 'zora' = propBlockchain || 'ethereum';
+        
+        // If not provided, check projectConfig first, then Supabase, then infer
+        if (!propBlockchain) {
+          try {
+            // 1. Check projectConfig first (most reliable)
+            const { collectionsConfig } = await import('../config/projectConfig');
+            const configItem = collectionsConfig.find(
+              (c) => c.id.toLowerCase() === projectId.toLowerCase()
+            );
+            
+            if (configItem?.blockchain) {
+              blockchain = configItem.blockchain;
+            } else {
+              // Supabase collections 테이블 조회 제거 - 404 에러 방지
+              // blockchain은 inferBlockchain으로 결정
+              // 3. Fallback: infer from address (least reliable)
+              const { inferBlockchain } = await import('../utils/commonResources');
+              blockchain = inferBlockchain(projectId);
+            }
+          } catch {
+            // Error fallback: try projectConfig directly
+            try {
+              const { collectionsConfig } = await import('../config/projectConfig');
+              const configItem = collectionsConfig.find(
+                (c) => c.id.toLowerCase() === projectId.toLowerCase()
+              );
+              if (configItem?.blockchain) {
+                blockchain = configItem.blockchain;
+              } else {
+                const { inferBlockchain } = await import('../utils/commonResources');
+                blockchain = inferBlockchain(projectId);
+              }
+            } catch {
+              const { inferBlockchain } = await import('../utils/commonResources');
+              blockchain = inferBlockchain(projectId);
+            }
           }
-          const provider = new ethers.JsonRpcProvider(rpcUrl);
-          const contract = new ethers.Contract(projectId, ERC721_ABI, provider);
-          const owner = await contract.ownerOf(tokenId);
-          ownerAddress = owner || 'Unknown';
-        } catch (error) {
-          console.warn('Failed to fetch owner address:', error);
-          ownerAddress = 'Unknown';
         }
 
+        // Fetch NFT Metadata, Contract Data, and Owner in parallel for faster loading
+        const [metadata, contractData, ownerAddress] = await Promise.all([
+          fetchNFTMetadata(projectId, tokenId, blockchain),
+          fetchContractData(projectId, blockchain),
+          fetchNFTOwner(projectId, tokenId, blockchain).catch(() => null),
+        ]);
+
+        // Load image in parallel with other operations, but don't block rendering
         let imageUrl = DEFAULT_FALLBACK;
         if (metadata && metadata.image) {
-          const workingUrl = await fetchImageFromIPFSGateways(metadata.image);
+          // IPFS CDN 사용 (캐싱 활성화, 타임아웃 단축)
+          getIPFSImageUrl(metadata.image, {
+            timeout: 3000, // 3초로 단축
+            useCache: true,
+          }).then((workingUrl) => {
           if (workingUrl) {
-            imageUrl = workingUrl;
+              setNftData(prev => ({ ...prev, image: workingUrl }));
           }
+          }).catch(() => {
+            // 이미지 로딩 실패는 무시 (기본 이미지 사용)
+          });
+          // 기본값으로 IPFS URL 직접 사용 (CDN 변환은 백그라운드에서)
+          imageUrl = metadata.image.startsWith('ipfs://') 
+            ? metadata.image.replace('ipfs://', 'https://gateway.pinata.cloud/ipfs/')
+            : metadata.image;
         }
 
         // Process traits
@@ -115,106 +139,64 @@ export function NFTDetailPage({ projectId, tokenId, onNavigateToProject }: NFTDe
           });
         }
 
+        // Get collection name: 온체인 데이터(contractData.name) 우선, projectConfig는 fallback
+        // 온체인 데이터가 가장 정확하므로 우선 사용
+        const { collectionsConfig } = await import('../config/projectConfig');
+        const configItem = collectionsConfig.find(
+          (c) => c.id.toLowerCase() === projectId.toLowerCase()
+        );
+        const collectionName = contractData.name || configItem?.name || 'Unknown Collection';
+
+        // Determine token standard from contract data (KIP 표준 지원)
+        let tokenStandard = blockchain === 'kaia' ? 'KIP-721' : 'ERC-721'; // 기본값
+        if (contractData.contractType === 'ERC1155') {
+          tokenStandard = blockchain === 'kaia' ? 'KIP-37' : 'ERC-1155';
+        } else if (contractData.contractType === 'ERC721') {
+          tokenStandard = blockchain === 'kaia' ? 'KIP-721' : 'ERC-721';
+        } else if (!contractData.contractType || contractData.contractType === 'unknown') {
+          // contractType이 없거나 unknown이면 다시 fetchContractData 호출
+          try {
+            const refreshedContractData = await fetchContractData(projectId, blockchain);
+            if (refreshedContractData.contractType === 'ERC1155') {
+              tokenStandard = blockchain === 'kaia' ? 'KIP-37' : 'ERC-1155';
+            } else if (refreshedContractData.contractType === 'ERC721') {
+              tokenStandard = blockchain === 'kaia' ? 'KIP-721' : 'ERC-721';
+            }
+          } catch {
+            // 감지 실패 시 기본값 유지
+            tokenStandard = blockchain === 'kaia' ? 'KIP-721' : 'ERC-721';
+          }
+        }
+
         setNftData({
-          name: metadata?.name || `${contractData.name || 'NFT'} #${tokenId}`,
-          collection: contractData.name || 'Unknown Collection',
+          name: metadata?.name || `${collectionName} #${tokenId}`,
+          collection: collectionName,
           image: imageUrl,
+          description: metadata?.description,
           currentPrice: 0, // Would need marketplace API
           lastSale: 0, // Would need marketplace API
           topBid: 0, // Would need marketplace API
-          owner: ownerAddress,
+          owner: ownerAddress || 'Unknown',
           tokenId: tokenId,
           contractAddress: projectId,
-          tokenStandard: 'ERC-721',
+          tokenStandard: tokenStandard,
           blockchain: blockchain,
           traits: traits,
         });
 
-        // Fetch actual Transfer events from blockchain
-        try {
-          const ERC721_ABI = [
-            'function ownerOf(uint256 tokenId) view returns (address)',
-          ];
-          let rpcUrl = 'https://eth.llamarpc.com';
-          if (blockchain === 'kaia') {
-            rpcUrl = 'https://public-en.node.kaia.io';
-          } else if (blockchain === 'zora') {
-            rpcUrl = 'https://rpc.zora.energy';
-          }
-          const provider = new ethers.JsonRpcProvider(rpcUrl);
-          const contract = new ethers.Contract(projectId, ERC721_ABI, provider);
-          
-          // Get Transfer events for this specific token
-          const currentBlock = await provider.getBlockNumber();
-          const blocksPerDay = blockchain === 'ethereum' || blockchain === 'zora' ? 7200 : blockchain === 'kaia' ? 86400 : 7200;
-          const fromBlock = Math.max(0, currentBlock - blocksPerDay * 365); // Get last year of transfers
-          
-          const transferFilter = contract.filters.Transfer(null, null, tokenId);
-          const events = await contract.queryFilter(transferFilter, fromBlock, currentBlock);
-          
-          // Sort events by block number (oldest first)
-          const sortedEvents = events.sort((a, b) => (a.blockNumber || 0) - (b.blockNumber || 0));
-          
-          const transactions: Transaction[] = [];
-          for (const event of sortedEvents) {
-            if ('args' in event && event.args) {
-              const eventLog = event as EventLog;
-              const from = eventLog.args.from || '0x0000000000000000000000000000000000000000';
-              const to = eventLog.args.to || '0x0000000000000000000000000000000000000000';
-              
-              // Get block timestamp
-              let timeStr = 'Unknown';
-              if (event.blockNumber) {
-                try {
-                  const block = await provider.getBlock(event.blockNumber);
-                  if (block && block.timestamp) {
-                    const now = Math.floor(Date.now() / 1000);
-                    const diff = now - block.timestamp;
-                    const days = Math.floor(diff / 86400);
-                    const hours = Math.floor((diff % 86400) / 3600);
-                    const minutes = Math.floor((diff % 3600) / 60);
-                    
-                    if (days > 0) {
-                      timeStr = `${days}d ago`;
-                    } else if (hours > 0) {
-                      timeStr = `${hours}h ago`;
-                    } else if (minutes > 0) {
-                      timeStr = `${minutes}m ago`;
-                    } else {
-                      timeStr = 'Just now';
-                    }
-                  }
-                } catch (e) {
-                  // Ignore block fetch errors
-                }
-              }
-              
-              // Determine transaction type
-              let txType: 'mint' | 'transfer' | 'sale' = 'transfer';
-              if (from === '0x0000000000000000000000000000000000000000') {
-                txType = 'mint';
-              }
-              
-              transactions.push({
-                type: txType,
-                from: from.length > 12 ? `${from.slice(0, 6)}...${from.slice(-4)}` : from,
-                to: to.length > 12 ? `${to.slice(0, 6)}...${to.slice(-4)}` : to,
-                time: timeStr,
-                txHash: event.transactionHash || '',
-                price: 0 // Would need marketplace data to get actual price
-              });
-            }
-          }
-          
-          // Reverse to show newest first
-          setTransactions(transactions.reverse());
-        } catch (error) {
-          console.warn('Failed to fetch transaction history:', error);
-          setTransactions([]);
-        }
+        // Fetch transaction history (don't block initial render)
+        fetchNFTTransactionHistory(projectId, tokenId, blockchain)
+          .then(setTransactions)
+          .catch(() => {
+            // Transaction history 실패는 무시
+            setTransactions([]);
+          });
 
       } catch (error) {
-        console.error("Failed to load NFT data", error);
+        if (import.meta.env.DEV) {
+          // eslint-disable-next-line no-console
+          console.error('Failed to load NFT data', error);
+        }
       } finally {
         setLoading(false);
       }
@@ -250,11 +232,10 @@ export function NFTDetailPage({ projectId, tokenId, onNavigateToProject }: NFTDe
               <div className="bg-[#0f0f0f] border-2 border-[#1a1a1a] rounded-lg overflow-hidden">
                 <div className="aspect-square relative bg-[#1a1a1a]">
                   {/* NFT Image - Full Container */}
-                  <img
+                  <NFTImage
                     src={nftData.image}
                     alt={nftData.name}
                     className="absolute inset-0 w-full h-full object-cover"
-                    onError={(e) => { const img = e.currentTarget; img.src = DEFAULT_FALLBACK; }}
                   />
 
                   {/* Metal Table Effect Overlay */}
@@ -268,7 +249,7 @@ export function NFTDetailPage({ projectId, tokenId, onNavigateToProject }: NFTDe
                       <div className="text-gray-500 mb-1 text-[10px] md:text-xs">Contract Address</div>
                       <div className="flex items-center gap-2">
                         <span className="font-mono text-[10px] md:text-xs truncate">{nftData.contractAddress}</span>
-                        <button 
+                        <button
                           onClick={createCopyHandler(nftData.contractAddress || projectId)}
                           className="text-gray-400 hover:text-[#00ff88] transition-colors flex-shrink-0"
                           title="Copy contract address"
@@ -309,11 +290,20 @@ export function NFTDetailPage({ projectId, tokenId, onNavigateToProject }: NFTDe
                 {nftData.name}
               </h1>
 
+              {/* Description */}
+              {nftData.description && (
+                <p className="text-sm md:text-base text-gray-400 mb-3 md:mb-4">
+                  {nftData.description}
+                </p>
+              )}
+
               <div className="flex items-center gap-4 text-xs md:text-sm text-gray-400">
                 <div className="flex items-center gap-2">
                   <User className="w-3 h-3 md:w-4 md:h-4" />
                   <span className="hidden sm:inline">Owned by</span>
-                  <span className="text-[#00ff88] font-mono text-xs md:text-sm truncate max-w-[120px] sm:max-w-none">{nftData.owner}</span>
+                  <span className="text-[#00ff88] font-mono text-xs md:text-sm truncate max-w-[120px] sm:max-w-none">
+                    {nftData.owner && nftData.owner !== 'Unknown' ? nftData.owner : 'Unknown'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -400,10 +390,10 @@ export function NFTDetailPage({ projectId, tokenId, onNavigateToProject }: NFTDe
                     <div className="flex items-start justify-between mb-2">
                       <div className="flex items-center gap-2">
                         <div className={`px-2 py-1 rounded text-[10px] md:text-xs ${tx.type === 'sale'
-                            ? 'bg-[#00ff88]/20 text-[#00ff88]'
-                            : tx.type === 'transfer'
-                              ? 'bg-blue-500/20 text-blue-400'
-                              : 'bg-purple-500/20 text-purple-400'
+                          ? 'bg-[#00ff88]/20 text-[#00ff88]'
+                          : tx.type === 'transfer'
+                            ? 'bg-blue-500/20 text-blue-400'
+                            : 'bg-purple-500/20 text-purple-400'
                           }`}>
                           {tx.type.toUpperCase()}
                         </div>
@@ -429,8 +419,8 @@ export function NFTDetailPage({ projectId, tokenId, onNavigateToProject }: NFTDe
                     <a
                       href={(() => {
                         if (!tx.txHash || tx.txHash === '') return '#';
-                        const blockchain = nftData.blockchain?.toLowerCase() || 'kaia';
-                        
+                        const blockchain = nftData.blockchain?.toLowerCase() || 'ethereum';
+
                         if (blockchain === 'kaia') {
                           return `https://kaiascan.io/tx/${tx.txHash}`;
                         } else if (blockchain === 'zora') {
@@ -440,8 +430,8 @@ export function NFTDetailPage({ projectId, tokenId, onNavigateToProject }: NFTDe
                         } else if (blockchain === 'terra') {
                           return `https://finder.terra.money/mainnet/tx/${tx.txHash}`;
                         }
-                        // Default to Kaia
-                        return `https://kaiascan.io/tx/${tx.txHash}`;
+                        // Default to Ethereum
+                        return `https://etherscan.io/tx/${tx.txHash}`;
                       })()}
                       target="_blank"
                       rel="noopener noreferrer"

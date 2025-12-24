@@ -55,8 +55,8 @@ export function getBlockchainExplorerUrl(
  */
 export function getRpcUrl(blockchain: 'ethereum' | 'kaia' | 'terra' | 'zora'): string {
   const rpcUrls = {
-    ethereum: 'https://eth.llamarpc.com',
-    kaia: 'https://public-en.node.kaia.io',
+    ethereum: 'https://ethereum.publicnode.com',
+    kaia: 'https://public-en.node.kaia.io', // Kaia 공식 RPC (klaytn이 아님)
     zora: 'https://rpc.zora.energy',
     terra: 'https://terra-classic-rpc.publicnode.com',
   };
@@ -81,4 +81,5 @@ export function inferBlockchain(address: string): 'ethereum' | 'kaia' | 'terra' 
   }
   return 'ethereum';
 }
+
 

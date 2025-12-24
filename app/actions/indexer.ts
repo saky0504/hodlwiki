@@ -2,13 +2,20 @@
 
 import { ethers } from 'ethers';
 import { supabaseAdmin } from '@/lib/supabase/admin';
+import fetch from 'node-fetch';
+import https from 'https';
+import { getIPFSMetadata, getIPFSImageUrl } from '@/utils/ipfsCDN';
 
-// Kaia RPC endpoint
+// Kaia RPC endpoint (use same as contractUtils)
 const KAIA_RPC_URL = 'https://public-en.node.kaia.io';
 
-// ERC-721 ABI (minimal interface for tokenURI)
+// ERC-721 ABI (extended to include baseURI, contractURI, totalSupply, owner)
 const ERC721_ABI = [
   'function tokenURI(uint256 tokenId) view returns (string)',
+  'function baseURI() view returns (string)',
+  'function contractURI() view returns (string)',
+  'function totalSupply() view returns (uint256)',
+  'function owner() view returns (address)',
 ];
 
 // IPFS Gateway (fast gateway first)
@@ -115,7 +122,7 @@ function extractIPFSHash(url: string): string | null {
 }
 
 /**
- * Fetch token URI from smart contract
+ * Fetch tokenURI from contract
  */
 async function fetchTokenURI(
   contractAddress: string,
@@ -123,10 +130,27 @@ async function fetchTokenURI(
   rpcUrl: string
 ): Promise<string | null> {
   try {
-    const provider = new ethers.JsonRpcProvider(rpcUrl);
+    const provider = new ethers.JsonRpcProvider(rpcUrl, undefined, {
+      staticNetwork: true,
+    });
+    
     const contract = new ethers.Contract(contractAddress, ERC721_ABI, provider);
-    const tokenURI = await contract.tokenURI(tokenId);
-    return tokenURI || null;
+    
+    // Try tokenURI (ERC-721)
+    try {
+      const tokenURI = await Promise.race([
+        contract.tokenURI(tokenId),
+        new Promise<string>((_, reject) => setTimeout(() => reject(new Error('timeout')), 10000))
+      ]) as string;
+      
+      if (tokenURI && tokenURI.trim() !== '' && tokenURI !== 'null') {
+        return tokenURI;
+      }
+    } catch {
+      // tokenURI failed, might be ERC-1155
+    }
+    
+    return null;
   } catch (error) {
     console.error(`Error fetching tokenURI for token ${tokenId}:`, error);
     return null;
@@ -134,42 +158,47 @@ async function fetchTokenURI(
 }
 
 /**
- * Fetch and parse NFT metadata
+ * Fetch metadata from tokenURI (separate function to avoid RPC calls)
  */
-async function fetchNFTMetadata(
+async function fetchNFTMetadataFromURI(
   contractAddress: string,
   tokenId: number,
-  rpcUrl: string
-): Promise<{ name: string; imageUrl: string; metadata: NFTMetadata } | null> {
+  tokenURI: string
+): Promise<{ name: string; description?: string; imageUrl: string; metadata: NFTMetadata } | null> {
   try {
-    // 1. Fetch tokenURI from contract
-    const tokenURI = await fetchTokenURI(contractAddress, tokenId, rpcUrl);
-    if (!tokenURI) {
-      return null;
-    }
-
-    // 2. Resolve IPFS URL
-    const resolvedURI = resolveIPFS(tokenURI);
-    if (!resolvedURI) {
-      return null;
-    }
-
-    // 3. Fetch JSON metadata
+    // Extract IPFS hash if present
+    const ipfsHash = extractIPFSHash(tokenURI);
     let metadata: NFTMetadata | null = null;
 
-    // Try direct fetch first
-    try {
-      const response = await fetch(resolvedURI, {
-        headers: { 'Accept': 'application/json' },
-      });
-      if (response.ok) {
-        metadata = await response.json();
+    // Try IPFS CDN first if it's IPFS
+    if (ipfsHash || tokenURI.includes('ipfs://') || tokenURI.includes('/ipfs/')) {
+      try {
+        metadata = await getIPFSMetadata(tokenURI, { timeout: 15000, useCache: true });
+        if (metadata) {
+          console.log(`✅ Token ${tokenId}: Metadata from IPFS CDN`);
+        }
+      } catch (error) {
+        console.error(`IPFS CDN failed for token ${tokenId}:`, error);
       }
-    } catch (error) {
-      // If direct fetch fails, try IPFS gateways
-      const ipfsHash = extractIPFSHash(tokenURI);
-      if (ipfsHash) {
-        metadata = await fetchFromIPFSGateways(ipfsHash);
+    }
+
+    // If not IPFS or IPFS failed, try HTTP fetch
+    if (!metadata && (tokenURI.startsWith('http://') || tokenURI.startsWith('https://'))) {
+      try {
+        const response = await fetch(tokenURI, {
+          headers: { 'Accept': 'application/json' },
+          timeout: 30000,
+          agent: tokenURI.startsWith('https://') ? new https.Agent({ rejectUnauthorized: false }) : undefined,
+        } as any);
+        
+        if (response.ok) {
+          metadata = await response.json() as NFTMetadata;
+          console.log(`✅ Token ${tokenId}: Metadata from HTTP`);
+        } else {
+          console.error(`HTTP ${response.status} for token ${tokenId}`);
+        }
+      } catch (error) {
+        console.error(`HTTP fetch failed for token ${tokenId}:`, error);
       }
     }
 
@@ -177,17 +206,115 @@ async function fetchNFTMetadata(
       return null;
     }
 
-    // 4. Resolve image URL (if it's IPFS)
+    // Resolve image URL using IPFS CDN
     let imageUrl = metadata.image || '';
-    if (imageUrl) {
+    if (imageUrl && (imageUrl.includes('ipfs://') || imageUrl.includes('/ipfs/'))) {
+      try {
+        const cdnUrl = await getIPFSImageUrl(imageUrl, { timeout: 10000, useCache: true });
+        if (cdnUrl) {
+          imageUrl = cdnUrl;
+        }
+      } catch (error) {
+        imageUrl = resolveIPFS(imageUrl);
+      }
+    } else if (imageUrl && !imageUrl.startsWith('http')) {
       imageUrl = resolveIPFS(imageUrl);
     }
 
-    // 5. Extract name
+    // Extract name and description
     const name = metadata.name || `${contractAddress.slice(0, 6)}...${contractAddress.slice(-4)} #${tokenId}`;
+    const description = metadata.description;
 
     return {
       name,
+      description,
+      imageUrl,
+      metadata,
+    };
+  } catch (error) {
+    console.error(`Error fetching metadata for token ${tokenId}:`, error);
+    return null;
+  }
+}
+
+/**
+ * Fetch and parse NFT metadata (Node.js compatible version)
+ */
+async function fetchNFTMetadata(
+  contractAddress: string,
+  tokenId: number,
+  rpcUrl: string
+): Promise<{ name: string; description?: string; imageUrl: string; metadata: NFTMetadata } | null> {
+  try {
+    // 1. Fetch tokenURI from contract
+    const tokenURI = await fetchTokenURI(contractAddress, tokenId, rpcUrl);
+    if (!tokenURI) {
+      return null;
+    }
+
+    // 2. Extract IPFS hash if present
+    const ipfsHash = extractIPFSHash(tokenURI);
+    let metadata: NFTMetadata | null = null;
+
+    // 3. Try IPFS CDN first if it's IPFS
+    if (ipfsHash || tokenURI.includes('ipfs://') || tokenURI.includes('/ipfs/')) {
+      try {
+        metadata = await getIPFSMetadata(tokenURI, { timeout: 15000, useCache: true });
+        if (metadata) {
+          console.log(`✅ Token ${tokenId}: Metadata from IPFS CDN`);
+        }
+      } catch (error) {
+        console.error(`IPFS CDN failed for token ${tokenId}:`, error);
+      }
+    }
+
+    // 4. If not IPFS or IPFS failed, try HTTP fetch
+    if (!metadata && (tokenURI.startsWith('http://') || tokenURI.startsWith('https://'))) {
+      try {
+        const response = await fetch(tokenURI, {
+          headers: { 'Accept': 'application/json' },
+          timeout: 30000,
+          agent: tokenURI.startsWith('https://') ? new https.Agent({ rejectUnauthorized: false }) : undefined,
+        } as any);
+        
+        if (response.ok) {
+          metadata = await response.json() as NFTMetadata;
+          console.log(`✅ Token ${tokenId}: Metadata from HTTP`);
+        } else {
+          console.error(`HTTP ${response.status} for token ${tokenId}`);
+        }
+      } catch (error) {
+        console.error(`HTTP fetch failed for token ${tokenId}:`, error);
+      }
+    }
+
+    if (!metadata || typeof metadata !== 'object') {
+      return null;
+    }
+
+    // 5. Resolve image URL using IPFS CDN
+    let imageUrl = metadata.image || '';
+    if (imageUrl && (imageUrl.includes('ipfs://') || imageUrl.includes('/ipfs/'))) {
+      try {
+        const cdnUrl = await getIPFSImageUrl(imageUrl, { timeout: 10000, useCache: true });
+        if (cdnUrl) {
+          imageUrl = cdnUrl;
+        }
+      } catch (error) {
+        // Fallback to direct resolution
+        imageUrl = resolveIPFS(imageUrl);
+      }
+    } else if (imageUrl && !imageUrl.startsWith('http')) {
+      imageUrl = resolveIPFS(imageUrl);
+    }
+
+    // 6. Extract name and description
+    const name = metadata.name || `${contractAddress.slice(0, 6)}...${contractAddress.slice(-4)} #${tokenId}`;
+    const description = metadata.description;
+
+    return {
+      name,
+      description,
       imageUrl,
       metadata,
     };
@@ -225,27 +352,221 @@ export async function mirrorCollection(
     }
 
     const totalCount = endId - startId + 1;
-    const BATCH_SIZE = 5; // Process 5 items at a time to avoid rate limits
+    const BATCH_SIZE = 3; // Smaller batch to avoid rate limits
     const totalBatches = Math.ceil(totalCount / BATCH_SIZE);
 
     console.log(`Starting mirroring: ${contractAddress} (tokens ${startId}-${endId})`);
+
+    // Create provider with static network to skip detection (same as contractUtils)
+    const provider = new ethers.JsonRpcProvider(KAIA_RPC_URL, undefined, {
+      staticNetwork: true,
+    });
+    
+    // Wait for provider to be ready
+    await new Promise(resolve => setTimeout(resolve, 2000));
+
+    const contract = new ethers.Contract(contractAddress, ERC721_ABI, provider);
+
+    // ------------------------------
+    // 1) 컬렉션 레벨 정보 수집
+    // ------------------------------
+
+    // 1-1) totalSupply (아이템 개수)
+    let totalSupply = 0;
+    try {
+      const supply = await contract.totalSupply();
+      totalSupply = Number(supply);
+      console.log(`📦 totalSupply (on-chain): ${totalSupply}`);
+    } catch (e: any) {
+      console.log(`⚠️ totalSupply() not available or failed: ${e?.message || String(e)}`);
+    }
+
+    // 1-2) contract owner (제작자 후보)
+    let contractOwner: string | null = null;
+    try {
+      // 일부 컨트랙트만 owner()를 구현함
+      const ownerFn = (contract as any).owner;
+      if (typeof ownerFn === 'function') {
+        contractOwner = await ownerFn();
+        console.log(`👤 Contract owner (creator candidate): ${contractOwner}`);
+      } else {
+        console.log('⚠️ owner() function not available on this contract');
+      }
+    } catch (e: any) {
+      console.log(`⚠️ owner() call failed: ${e?.message || String(e)}`);
+    }
+
+    // 1-3) baseURI / contractURI 기반 IPFS 힌트
+    let baseURI: string | null = null;
+    let contractURI: string | null = null;
+    let royaltyRecipient: string | null = null;
+    
+    try {
+      console.log('🔍 Checking baseURI...');
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      baseURI = await contract.baseURI().catch(() => null);
+      if (baseURI && baseURI.trim() !== '' && baseURI !== 'null' && baseURI !== 'undefined') {
+        console.log(`✅ baseURI found: ${baseURI}`);
+        const ipfsHash = extractIPFSHash(baseURI);
+        if (ipfsHash) {
+          console.log(`✅ IPFS hash from baseURI: ${ipfsHash}`);
+          console.log(`🔗 IPFS metadata URL: ipfs://${ipfsHash}`);
+        } else {
+          console.log('⚠️ No IPFS hash in baseURI');
+        }
+      } else {
+        console.log('⚠️ baseURI is empty or null');
+      }
+    } catch (e: any) {
+      const errorMsg = e?.message || String(e);
+      if (errorMsg.includes('revert') || errorMsg.includes('execution reverted')) {
+        console.log('⚠️ baseURI function not available (contract may not have this function)');
+      } else {
+        console.log(`⚠️ baseURI error: ${errorMsg}`);
+      }
+    }
+    
+    try {
+      console.log('🔍 Checking contractURI...');
+      await new Promise(resolve => setTimeout(resolve, 5000));
+      contractURI = await contract.contractURI().catch(() => null);
+      if (contractURI) {
+        console.log(`✅ contractURI found: ${contractURI}`);
+        
+        // Check if it's base64 encoded data URI
+        if (contractURI.startsWith('data:application/json;base64,')) {
+          try {
+            const base64Data = contractURI.replace('data:application/json;base64,', '');
+            const decoded = Buffer.from(base64Data, 'base64').toString('utf-8');
+            const contractData = JSON.parse(decoded);
+            console.log('📋 Contract data (decoded from contractURI):', contractData);
+            
+            // OpenSea-style metadata: image, seller_fee_basis_points, fee_recipient 등
+            if (contractData.image) {
+              const ipfsHash = extractIPFSHash(contractData.image);
+              if (ipfsHash) {
+                console.log(`✅ IPFS hash from contract data image: ${ipfsHash}`);
+              }
+            }
+
+            if (contractData.fee_recipient) {
+              royaltyRecipient = String(contractData.fee_recipient);
+              console.log(`💰 Royalty recipient (creator candidate): ${royaltyRecipient}`);
+            }
+          } catch (e: any) {
+            console.log(`⚠️ Failed to decode contractURI: ${e?.message || String(e)}`);
+          }
+        } else {
+          const ipfsHash = extractIPFSHash(contractURI);
+          if (ipfsHash) {
+            console.log(`✅ IPFS hash from contractURI: ${ipfsHash}`);
+          }
+        }
+      }
+    } catch (e: any) {
+      console.log(`⚠️ contractURI not available: ${e?.message || 'N/A'}`);
+    }
+
+    // 컬렉션 레벨 요약 로그
+    console.log('📊 Collection summary (from contract):', {
+      contract: contractAddress,
+      totalSupply,
+      owner: contractOwner,
+      royaltyRecipient,
+      hasBaseURI: !!baseURI,
+      hasContractURI: !!contractURI,
+    });
+
+    // IPFS / HTTP tokenURI 통계
+    let tokenWithIpfsURI = 0;
+    let tokenWithHttpURI = 0;
 
     // Process in batches
     for (let batchIndex = 0; batchIndex < totalBatches; batchIndex++) {
       const batchStart = startId + batchIndex * BATCH_SIZE;
       const batchEnd = Math.min(batchStart + BATCH_SIZE - 1, endId);
 
-      // Fetch metadata for this batch in parallel
-      const batchPromises = [];
+      // Fetch metadata sequentially to avoid RPC rate limits
+      const batchResults = [];
+      
       for (let tokenId = batchStart; tokenId <= batchEnd; tokenId++) {
-        batchPromises.push(
-          fetchNFTMetadata(contractAddress, tokenId, KAIA_RPC_URL)
-            .then((result) => ({ tokenId, result }))
-            .catch((error) => ({ tokenId, result: null, error: String(error) }))
-        );
-      }
+        try {
+          let tokenURI: string | null = null;
+          
+          // Wait before each request to avoid rate limits (5초 대기)
+          await new Promise(resolve => setTimeout(resolve, 5000));
+          
+          try {
+            tokenURI = await contract.tokenURI(tokenId);
+            if (tokenURI && tokenURI.trim() !== '' && tokenURI !== 'null' && tokenURI !== 'undefined') {
+              console.log(`✅ Token ${tokenId} URI: ${tokenURI}`);
+              
+              // If tokenURI is relative and baseURI exists, combine them
+              if (baseURI && !tokenURI.startsWith('http') && !tokenURI.startsWith('ipfs://')) {
+                const combinedURI = baseURI.endsWith('/') 
+                  ? `${baseURI}${tokenURI}` 
+                  : `${baseURI}/${tokenURI}`;
+                console.log(`🔗 Combined URI: ${combinedURI}`);
+                tokenURI = combinedURI;
+              }
 
-      const batchResults = await Promise.all(batchPromises);
+              // tokenURI 패턴 통계
+              if (tokenURI.includes('ipfs://') || tokenURI.includes('/ipfs/')) {
+                tokenWithIpfsURI++;
+              } else if (tokenURI.startsWith('http://') || tokenURI.startsWith('https://')) {
+                tokenWithHttpURI++;
+              }
+            } else {
+              console.log(`⚠️ Token ${tokenId}: Empty tokenURI`);
+              tokenURI = null;
+            }
+          } catch (e: any) {
+            const errorMsg = e?.message || String(e);
+            if (errorMsg.includes('revert') || errorMsg.includes('execution reverted')) {
+              console.log(`⚠️ Token ${tokenId}: Does not exist`);
+            } else if (errorMsg.includes('429') || errorMsg.includes('rate limit')) {
+              console.log(`⏳ Token ${tokenId}: Rate limited, waiting 10 seconds...`);
+              await new Promise(resolve => setTimeout(resolve, 10000));
+              // Retry once
+              try {
+                tokenURI = await contract.tokenURI(tokenId);
+                if (tokenURI && tokenURI.trim() !== '' && tokenURI !== 'null' && tokenURI !== 'undefined') {
+                  console.log(`✅ Token ${tokenId} URI (retry): ${tokenURI}`);
+                } else {
+                  tokenURI = null;
+                }
+              } catch (e2: any) {
+                tokenURI = null;
+              }
+            } else {
+              console.error(`❌ Token ${tokenId} error:`, errorMsg);
+              tokenURI = null;
+            }
+          }
+
+          if (!tokenURI) {
+            batchResults.push({ tokenId, result: null });
+            // Wait before next token
+            await new Promise(resolve => setTimeout(resolve, 2000));
+            continue;
+          }
+
+          // Fetch metadata from tokenURI
+          const result = await fetchNFTMetadataFromURI(contractAddress, tokenId, tokenURI);
+          if (result) {
+            console.log(`✅ Token ${tokenId}: ${result.name}`);
+          }
+          batchResults.push({ tokenId, result });
+        } catch (error) {
+          const errorMsg = error instanceof Error ? error.message : String(error);
+          console.error(`Token ${tokenId} error:`, errorMsg);
+          batchResults.push({ tokenId, result: null, error: errorMsg });
+        }
+        // Rate limiting: wait 3 seconds between requests
+        if (tokenId < batchEnd) {
+          await new Promise(resolve => setTimeout(resolve, 3000));
+        }
+      }
 
       // Prepare upsert data
       const upsertData = [];
@@ -258,17 +579,28 @@ export async function mirrorCollection(
         }
 
         if (!result) {
-          errors.push(`Token ${tokenId}: Failed to fetch metadata`);
+          // 메타데이터가 없어도 기본 정보로 저장
+          console.log(`Token ${tokenId}: No metadata, saving with default info`);
+          upsertData.push({
+            contract_address: contractAddress.toLowerCase(),
+            token_id: String(tokenId),
+            name: `${contractAddress.slice(0, 6)}...${contractAddress.slice(-4)} #${tokenId}`,
+            description: null,
+            image: '',
+            metadata: null,
+          });
+          saved++;
           continue;
         }
 
         upsertData.push({
           contract_address: contractAddress.toLowerCase(), // Normalize to lowercase
-          token_id: tokenId,
+          token_id: String(tokenId), // token_id는 TEXT 타입이므로 문자열로 변환
           name: result.name,
-          image_url: result.imageUrl,
+          description: result.description || null,
+          image: result.imageUrl, // 스키마의 image 필드와 일치
           metadata: result.metadata,
-          last_updated: new Date().toISOString(),
+          // updated_at은 트리거로 자동 업데이트되므로 제거
         });
       }
 
