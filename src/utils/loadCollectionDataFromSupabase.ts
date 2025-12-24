@@ -25,7 +25,7 @@ async function loadFirstNFTsBatch(contractAddresses: string[]): Promise<Map<stri
 
   try {
     const lowerAddresses = contractAddresses.map(addr => addr.toLowerCase());
-    
+
     // 한 번에 모든 컬렉션의 첫 번째 NFT 가져오기
     const { data: nfts, error } = await supabase
       .from('nfts')
@@ -42,7 +42,7 @@ async function loadFirstNFTsBatch(contractAddresses: string[]): Promise<Map<stri
     // 각 contract_address별로 첫 번째 NFT만 선택
     const firstNFTMap = new Map<string, any>();
     const seen = new Set<string>();
-    
+
     for (const nft of nfts) {
       const addr = nft.contract_address.toLowerCase();
       if (!seen.has(addr)) {
@@ -79,46 +79,24 @@ export async function loadCollectionDataFromSupabase(
       .eq('contract_address', lowerAddress)
       .limit(1)
       .maybeSingle();
-    
-    const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) => 
+
+    const timeoutPromise = new Promise<{ data: null; error: { message: string } }>((resolve) =>
       setTimeout(() => resolve({ data: null, error: { message: 'Supabase timeout' } }), 200)
     );
-    
+
     const result = await Promise.race([nftPromise, timeoutPromise]);
     const { data: firstNFT, error: nftError } = result;
 
     if (nftError || !firstNFT) {
-      // NFT가 없어도 collections 테이블에 데이터가 있으면 반환
-      if (collectionFromTable) {
-        return {
-          id: contractAddress,
-          name: collectionFromTable.name || contractAddress.slice(0, 6) + '...' + contractAddress.slice(-4),
-          image: collectionFromTable.image_url || DEFAULT_FALLBACK,
-          floorPrice: 0,
-          volume24h: 0,
-          change24h: 0,
-          listedCount: 0,
-          totalSupply: collectionFromTable.total_supply || 0,
-          dormantDays: 0,
-          hasActivity24h: false,
-          blockchain: blockchain || 'ethereum',
-        };
-      }
       return null;
     }
 
-    // 2. 총 개수 가져오기 (collections 테이블의 total_supply만 사용)
-    // nfts 테이블의 count는 사용하지 않음 (수집된 NFT만 저장되어 있어서 전체 supply를 나타내지 않음)
-    // collections 테이블에 total_supply가 없으면 undefined로 두어서 온체인 데이터를 사용하도록 함
-    let totalSupply = collectionFromTable?.total_supply;
-    if (totalSupply === undefined || totalSupply === null) {
-      // collections 테이블에 total_supply가 없으면 undefined 유지 (온체인 데이터 사용)
-      totalSupply = undefined;
-    }
+    // 2. 총 개수 가져오기 (collections 테이블 미사용 -> undefined로 온체인 데이터 사용)
+    let totalSupply: number | undefined = undefined;
 
-    // 3. 컬렉션 이름 추출 (우선순위: collections 테이블 > 설정 파일 > NFT name > 메타데이터)
+    // 3. 컬렉션 이름 추출 (우선순위: collections 테이블(제거됨) > 설정 파일 > NFT name > 메타데이터)
     const configMatch = collectionsConfig.find(c => c.id.toLowerCase() === lowerAddress);
-    let collectionName: string | undefined = collectionFromTable?.name || configMatch?.name;
+    let collectionName: string | undefined = configMatch?.name;
 
     // 3-2. 설정 파일에 없으면 NFT name에서 추출 (# 제거)
     if (!collectionName && firstNFT.name) {
@@ -131,13 +109,13 @@ export async function loadCollectionDataFromSupabase(
     // 3-3. 메타데이터에서 컬렉션 이름 찾기
     if (!collectionName && firstNFT.metadata) {
       const metadata = firstNFT.metadata as any;
-      collectionName = metadata.collection_name 
-        || metadata.collectionName 
+      collectionName = metadata.collection_name
+        || metadata.collectionName
         || metadata.name;
     }
 
-    // 4. 이미지 URL 처리 (우선순위: collections 테이블 > NFT 이미지)
-    let imageUrl = collectionFromTable?.image_url || firstNFT.image || DEFAULT_FALLBACK;
+    // 4. 이미지 URL 처리 (우선순위: collections 테이블(제거됨) > NFT 이미지)
+    let imageUrl = firstNFT.image || DEFAULT_FALLBACK;
     // IPFS URL을 즉시 gateway URL로 변환 (빠른 표시)
     if (imageUrl && imageUrl !== DEFAULT_FALLBACK) {
       if (imageUrl.startsWith('ipfs://')) {
@@ -172,7 +150,7 @@ export async function loadCollectionDataBatch(
   blockchains?: Map<string, 'ethereum' | 'kaia' | 'terra' | 'zora'>
 ): Promise<Map<string, CollectionData | null>> {
   const results = new Map<string, CollectionData | null>();
-  
+
   if (contractAddresses.length === 0) {
     return results;
   }
@@ -180,13 +158,13 @@ export async function loadCollectionDataBatch(
   try {
     // 배치로 첫 번째 NFT들 가져오기
     const firstNFTsMap = await loadFirstNFTsBatch(contractAddresses);
-    
+
     // 각 컬렉션별로 데이터 구성
     for (const contractAddress of contractAddresses) {
       const lowerAddress = contractAddress.toLowerCase();
       const blockchain = blockchains?.get(contractAddress);
       const firstNFT = firstNFTsMap.get(lowerAddress);
-      
+
       if (!firstNFT) {
         results.set(contractAddress, null);
         continue;
@@ -205,8 +183,8 @@ export async function loadCollectionDataBatch(
 
       if (!collectionName && firstNFT.metadata) {
         const metadata = firstNFT.metadata as any;
-        collectionName = metadata.collection_name 
-          || metadata.collectionName 
+        collectionName = metadata.collection_name
+          || metadata.collectionName
           || metadata.name;
       }
 

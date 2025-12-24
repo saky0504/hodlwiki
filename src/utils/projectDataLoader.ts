@@ -38,8 +38,8 @@ export async function loadProjectData(
   let supabaseData: Awaited<ReturnType<typeof loadProjectDataFromSupabase>> | null = null;
   try {
     supabaseData = await Promise.race([
-      loadProjectDataFromSupabase(contractAddress, blockchain),
-      new Promise<null>((_, reject) => 
+      loadProjectDataFromSupabase(contractAddress),
+      new Promise<null>((_, reject) =>
         setTimeout(() => reject(new Error('Supabase timeout')), 200)
       ),
     ]) as Awaited<ReturnType<typeof loadProjectDataFromSupabase>>;
@@ -60,7 +60,7 @@ export async function loadProjectData(
         return onChainData;
       }
     }
-    
+
     const result: ProjectData = {
       name: supabaseData.name,
       image: supabaseData.image,
@@ -68,7 +68,7 @@ export async function loadProjectData(
       items: supabaseData.items,
       // RPC로 가져올 수 없는 정보는 undefined
     };
-    
+
     // 백그라운드에서 온체인 데이터로 업데이트 (비동기, 블로킹 없음, 5초 후 실행하여 초기 로딩 방해 안 함)
     setTimeout(() => {
       loadProjectDataFromOnChain(contractAddress, blockchain)
@@ -79,10 +79,10 @@ export async function loadProjectData(
           // 온체인 업데이트 실패해도 무시 (이미 Supabase 데이터 반환됨)
         });
     }, 10000); // 10초 후 백그라운드 업데이트 (초기 로딩 방해 안 함)
-    
+
     return result;
   }
-  
+
   // 2. Supabase에 없으면 온체인에서 가져오기
   return await loadProjectDataFromOnChain(contractAddress, blockchain);
 }
@@ -178,7 +178,7 @@ async function getCreatorInfo(
       const metadata = await fetchNFTMetadata(contractAddress, tokenId, blockchain);
       if (metadata) {
         const meta = metadata as any;
-        
+
         // 2-1. 직접적인 creator 필드 확인
         if (meta.creator && typeof meta.creator === 'string' && meta.creator.trim() !== '') {
           const creator = meta.creator.trim();
@@ -186,7 +186,7 @@ async function getCreatorInfo(
             return creator;
           }
         }
-        
+
         // 2-2. artist 필드 확인
         if (meta.artist && typeof meta.artist === 'string' && meta.artist.trim() !== '') {
           const artist = meta.artist.trim();
@@ -194,7 +194,7 @@ async function getCreatorInfo(
             return artist;
           }
         }
-        
+
         // 2-3. created_by 필드 확인
         if (meta.created_by && typeof meta.created_by === 'string' && meta.created_by.trim() !== '') {
           const createdBy = meta.created_by.trim();
@@ -218,16 +218,16 @@ async function getCreatorInfo(
             }
           }
         }
-        
+
         // 2-5. attributes 배열에서 creator 찾기
         if (meta.attributes && Array.isArray(meta.attributes)) {
           for (const attr of meta.attributes) {
             if (attr && typeof attr === 'object') {
               const traitType = String(attr.trait_type || attr.traitType || '').toLowerCase();
               const value = String(attr.value || '');
-              
-              if ((traitType === 'creator' || traitType === 'artist' || traitType === 'created by') && 
-                  value && value.trim() !== '' && value !== 'Unknown' && !value.toLowerCase().includes('hodl.wiki')) {
+
+              if ((traitType === 'creator' || traitType === 'artist' || traitType === 'created by') &&
+                value && value.trim() !== '' && value !== 'Unknown' && !value.toLowerCase().includes('hodl.wiki')) {
                 return value.trim();
               }
             }
@@ -238,12 +238,12 @@ async function getCreatorInfo(
         if (meta.description) {
           const desc = String(meta.description);
           const descLower = desc.toLowerCase();
-          
+
           // 알려진 제작자 패턴
           if (descLower.includes('yuga labs') || descLower.includes('yugalabs')) {
             return 'Yuga Labs';
           }
-          
+
           // 다양한 패턴 매칭
           const patterns = [
             /created by\s+([^.\n,]+)/i,
@@ -252,22 +252,22 @@ async function getCreatorInfo(
             /by\s+([^.\n,]+)/i,
             /@(\w+)/,  // Twitter handle
           ];
-          
+
           for (const pattern of patterns) {
             const match = desc.match(pattern);
             if (match && match[1]) {
               const foundCreator = match[1].trim();
-              if (foundCreator && 
-                  foundCreator.length > 2 && 
-                  foundCreator !== 'Unknown' && 
-                  !foundCreator.toLowerCase().includes('hodl.wiki') &&
-                  !foundCreator.toLowerCase().includes('community')) {
+              if (foundCreator &&
+                foundCreator.length > 2 &&
+                foundCreator !== 'Unknown' &&
+                !foundCreator.toLowerCase().includes('hodl.wiki') &&
+                !foundCreator.toLowerCase().includes('community')) {
                 return foundCreator;
               }
             }
           }
         }
-        
+
         // 2-7. collection 정보에서 찾기
         if (meta.collection) {
           const collection = meta.collection;
@@ -289,8 +289,8 @@ async function getCreatorInfo(
   try {
     const { fetchNFTOwner } = await import('./contractUtils');
     const firstOwner = await fetchNFTOwner(contractAddress, '0', blockchain).catch(() => null) ||
-                       await fetchNFTOwner(contractAddress, '1', blockchain).catch(() => null);
-    
+      await fetchNFTOwner(contractAddress, '1', blockchain).catch(() => null);
+
     if (firstOwner && firstOwner !== 'Unknown' && !firstOwner.toLowerCase().includes('hodl.wiki')) {
       // 주소를 축약형으로 표시 (또는 ENS 이름 확인)
       return `${firstOwner.slice(0, 6)}...${firstOwner.slice(-4)}`;
@@ -324,7 +324,7 @@ async function getProjectImage(
       .not('image', 'is', null)
       .limit(1)
       .maybeSingle();
-    
+
     if (data?.image) {
       // IPFS URL을 즉시 gateway URL로 변환
       let imageUrl = data.image;
@@ -332,7 +332,7 @@ async function getProjectImage(
         const hash = imageUrl.replace('ipfs://', '').split('/')[0];
         imageUrl = `https://gateway.pinata.cloud/ipfs/${hash}`;
       }
-      
+
       // 이미지가 유효한지 빠르게 확인 (HEAD 요청)
       try {
         const response = await fetch(imageUrl, { method: 'HEAD', signal: AbortSignal.timeout(2000) });
@@ -342,27 +342,27 @@ async function getProjectImage(
       } catch {
         // HEAD 실패 시에도 URL은 반환 (이미지 컴포넌트에서 처리)
       }
-      
+
       // 유효성 확인 실패해도 URL 반환 (이미지 컴포넌트의 fallback 처리)
       return imageUrl;
     }
   } catch (e) {
     // Supabase 실패 시 다음 방법 시도
   }
-  
+
   // 2. 여러 tokenId 병렬 시도 (첫 번째 성공한 것 즉시 반환)
   const tokenIdsToTry = ['1', '0', '2', '3'];
-  
+
   // Promise.race를 사용하여 첫 번째 성공한 이미지를 즉시 반환
   const imagePromises = tokenIdsToTry.map(async (tokenId) => {
     try {
       const metadata = await Promise.race([
         fetchNFTMetadata(contractAddress, tokenId, blockchain),
-        new Promise<null>((_, reject) => 
+        new Promise<null>((_, reject) =>
           setTimeout(() => reject(new Error('timeout')), 3000)
         )
       ]);
-      
+
       if (metadata && metadata.image) {
         // IPFS URL을 즉시 gateway URL로 변환 (빠른 표시)
         let imageUrl = metadata.image;
@@ -370,7 +370,7 @@ async function getProjectImage(
           const hash = imageUrl.replace('ipfs://', '').split('/')[0];
           imageUrl = `https://gateway.pinata.cloud/ipfs/${hash}`;
         }
-        
+
         // CDN 최적화는 백그라운드에서 수행 (블로킹 없음)
         getIPFSImageUrl(metadata.image, {
           timeout: 2000,
@@ -378,7 +378,7 @@ async function getProjectImage(
         }).catch(() => {
           // 실패해도 무시 (이미 기본 gateway URL 반환됨)
         });
-        
+
         return imageUrl;
       }
     } catch (e) {
@@ -386,7 +386,7 @@ async function getProjectImage(
     }
     return null;
   });
-  
+
   // 첫 번째로 성공한 이미지를 즉시 반환
   const results = await Promise.allSettled(imagePromises);
   for (const result of results) {
@@ -394,7 +394,7 @@ async function getProjectImage(
       return result.value;
     }
   }
-  
+
   return undefined;
 }
 
